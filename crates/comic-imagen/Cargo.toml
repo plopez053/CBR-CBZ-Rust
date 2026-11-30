@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+# JPEG XL: libjxl enlazado, para las páginas de los cómics comprimidos.
+comic-jxl = { path = "../comic-jxl" }
+# Las páginas archivadas (formato propio, más comprimido y más lento de abrir).
+comic-archivo = { path = "../comic-archivo" }
 # Encoge las páginas con Lanczos3 usando SIMD: mucho más rápido que el `resize` de `image`.
 fast_image_resize = "6.1.0"
 # Solo los formatos que aparecen en cómics; así compila más rápido.

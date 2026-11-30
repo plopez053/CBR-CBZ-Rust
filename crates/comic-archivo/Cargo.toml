@@ -1,0 +1,14 @@
+[package]
+name = "comic-archivo"
+version.workspace = true
+edition.workspace = true
+
+# Sin dependencias: el compresor es todo nuestro, para que el formato no dependa de
+# nadie y se pueda leer siempre.
+
+[features]
+# Imprime en qué se van los bits al comprimir (solo para afinar el modelo).
+medir = []
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }

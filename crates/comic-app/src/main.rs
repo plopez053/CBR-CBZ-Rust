@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod captura;
+mod compresion;
 mod controles;
 mod dialogos;
 mod elegir_portada;
@@ -31,7 +32,7 @@ use comic_core::Comic;
 use eframe::egui;
 use lector::Lector;
 use preferencias::Preferencias;
-use vista_biblioteca::VistaBiblioteca;
+use vista_biblioteca::{boton_subrayado, VistaBiblioteca};
 
 const TITULO: &str = "Lector de cómics";
 
@@ -55,6 +56,9 @@ struct Aplicacion {
     captura: Option<Captura>,
     /// El tema que se le ha pedido al sistema para la barra de título de la ventana.
     tema_ventana: Option<egui::Theme>,
+    /// El título de un cómic comprimido al máximo que se ha intentado abrir: no se abre y
+    /// se avisa (ver `aviso_archivado`).
+    archivado: Option<String>,
 }
 
 impl Aplicacion {
@@ -70,6 +74,15 @@ impl Aplicacion {
                 return;
             }
         };
+        let titulo = ruta
+            .file_stem()
+            .map_or(TITULO.into(), |n| n.to_string_lossy());
+        // Comprimido al máximo no se lee: cada página tardaría segundos en abrirse.
+        if comic.compresion() == comic_core::Compresion::Archivo {
+            eprintln!("[ui] {} está comprimido al máximo: no se abre", ruta.display());
+            self.archivado = Some(titulo.into_owned());
+            return;
+        }
         eprintln!(
             "[ui] Abierto como {}: {} páginas",
             comic.formato().nombre(),
@@ -87,9 +100,6 @@ impl Aplicacion {
         let ya_leido = previo.is_some_and(|p| p.terminado);
         let pagina = previo.filter(|p| !p.terminado).map_or(0, |p| p.pagina);
 
-        let titulo = ruta
-            .file_stem()
-            .map_or(TITULO.into(), |n| n.to_string_lossy());
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(titulo.into_owned()));
 
         // Al acabar este, se ofrece el siguiente de su serie (si está en la biblioteca).
@@ -115,6 +125,45 @@ impl Aplicacion {
             // se pase de página, no se guarda nada.
             guardada: ya_leido.then_some(pagina),
         });
+    }
+
+    /// El aviso de que un cómic comprimido al máximo no se puede abrir. Se cierra con
+    /// "Aceptar", al pulsar fuera o con Esc.
+    fn aviso_archivado(&mut self, ctx: &egui::Context) {
+        let Some(titulo) = self.archivado.clone() else {
+            return;
+        };
+        let c = estilo::colores(ctx);
+        let mut cerrar = false;
+        let modal = egui::Modal::new(egui::Id::new("comic_archivado"))
+            .frame(
+                egui::Frame::new()
+                    .fill(c.panel)
+                    .stroke(egui::Stroke::new(1.0, c.borde))
+                    .corner_radius(estilo::RADIO_PANEL)
+                    .inner_margin(egui::Margin::same(24)),
+            )
+            .show(ctx, |ui| {
+                ui.set_width(340.0);
+                ui.label(
+                    egui::RichText::new("Comprimido al máximo")
+                        .size(12.0)
+                        .color(c.texto_secundario),
+                );
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(estilo::titulo(&titulo, 18.0, c.texto)).wrap());
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new("Restáuralo para leerlo.").color(c.texto_secundario),
+                );
+                ui.add_space(16.0);
+                if ui.add(boton_subrayado(c, "Aceptar")).clicked() {
+                    cerrar = true;
+                }
+            });
+        if cerrar || modal.should_close() {
+            self.archivado = None;
+        }
     }
 
     /// Apunta en la biblioteca la página por la que va el lector, si ha cambiado.
@@ -146,6 +195,8 @@ impl eframe::App for Aplicacion {
             ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(sistema));
             self.tema_ventana = Some(tema);
         }
+
+        self.aviso_archivado(&ctx);
 
         if let (Some(captura), Ok(vista)) = (&mut self.captura, &mut self.biblioteca) {
             if let Some(pagina) = captura.seguir(&ctx) {
@@ -320,6 +371,7 @@ fn main() -> eframe::Result {
                 preferencias: Preferencias::cargar(rutas.preferencias),
                 captura,
                 tema_ventana: None,
+                archivado: None,
             };
             if let Some(ruta) = inicial {
                 aplicacion.abrir(&cc.egui_ctx, &ruta);

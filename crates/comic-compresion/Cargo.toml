@@ -1,0 +1,15 @@
+[package]
+name = "comic-compresion"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+comic-archivo = { path = "../comic-archivo" }
+comic-core = { path = "../comic-core" }
+comic-imagen = { path = "../comic-imagen" }
+comic-jxl = { path = "../comic-jxl" }
+zip = { version = "9.0.3", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+tempfile = "3.27.0"

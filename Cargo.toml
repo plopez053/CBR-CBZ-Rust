@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/comic-core", "crates/comic-imagen", "crates/comic-biblioteca", "crates/comic-novedades", "crates/comic-vinetas", "crates/comic-app"]
+members = ["crates/comic-core", "crates/comic-imagen", "crates/comic-jxl", "crates/comic-compresion", "crates/comic-archivo", "crates/comic-biblioteca", "crates/comic-novedades", "crates/comic-vinetas", "crates/comic-app"]
 
 # Valores compartidos: cada crate los hereda con `version.workspace = true`, etc.
 [workspace.package]
@@ -22,4 +22,9 @@ opt-level = 3
 # Buscar los recuadros recorre la página entera varias veces: sin optimizar, en
 # desarrollo iría decenas de veces más lento que en la app instalada.
 [profile.dev.package.comic-vinetas]
+opt-level = 3
+
+# El compresor de archivo hace millones de predicciones por página: sin optimizar
+# tardaría minutos.
+[profile.dev.package.comic-archivo]
 opt-level = 3

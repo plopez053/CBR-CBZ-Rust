@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use comic_core::Metadatos;
+use comic_core::{Compresion, Metadatos};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 pub use escaneo::{huella, Resumen};
@@ -66,6 +66,8 @@ pub struct Ficha {
     pub huella: String,
     pub formato: String,
     pub paginas: usize,
+    /// Cómo están guardadas sus páginas: como vinieron, en JPEG XL o archivadas.
+    pub compresion: Compresion,
     /// Por qué no se pudo abrir, si no se pudo.
     pub error: Option<String>,
     /// La serie siempre está: si no venía en los metadatos, es el nombre de la carpeta.
@@ -122,6 +124,13 @@ pub enum Movimiento {
     Final,
 }
 
+/// Lo que cambió al sustituir el archivo de un cómic ([`Biblioteca::archivo_sustituido`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sustitucion {
+    pub huella_antes: String,
+    pub huella_ahora: String,
+}
+
 /// Una serie que se ha unido a otra.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SerieUnida {
@@ -135,7 +144,7 @@ const SELECCION: &str = "
            c.serie, c.numero, c.volumen, c.total, c.titulo, c.anio, c.mes, c.resumen,
            c.guion, c.dibujo, c.editorial, c.generos, c.idioma,
            c.derecha_a_izquierda, COALESCE(e.pagina, c.portada),
-           p.pagina, p.terminado, p.leido_en, n.titulo
+           p.pagina, p.terminado, p.leido_en, n.titulo, c.comprimido
     FROM comics c
          LEFT JOIN progreso p ON p.huella = c.huella
          LEFT JOIN series_unidas u ON u.clave = c.serie_clave
@@ -182,6 +191,7 @@ fn ficha_de(fila: &Row) -> rusqlite::Result<Ficha> {
         },
         progreso,
         nombre_personalizado: fila.get(24)?,
+        compresion: Compresion::de_codigo(fila.get(25)?),
     })
 }
 
@@ -771,6 +781,97 @@ impl Biblioteca {
         transaccion.commit().map_err(|e| e.to_string())
     }
 
+    /// Avisa de que el archivo del cómic que estaba en `antes` se ha convertido (comprimido
+    /// o descomprimido con `comic-compresion`) y ahora está en `ahora` (la misma ruta, o
+    /// la misma con otra extensión). Como el contenido ha cambiado, cambia su huella: el
+    /// progreso, los nombres, la portada elegida, el orden y todo lo demás pasan a la
+    /// nueva. Devuelve la huella de antes y la de ahora, para mover también la miniatura.
+    pub fn archivo_sustituido(&self, antes: &Path, ahora: &Path) -> Result<Sustitucion, String> {
+        let huella_antes: String = self
+            .db
+            .query_row(
+                "SELECT huella FROM comics WHERE ruta = ?1",
+                [texto_de(antes)],
+                |f| f.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("{} no está en la biblioteca", antes.display()))?;
+
+        let comic = comic_core::Comic::abrir(ahora)?;
+        let huella_ahora = huella(ahora, comic.paginas());
+        let (tamano, modificado) = escaneo::sello(ahora);
+        let paginas = comic.paginas().len() as i64;
+        let formato = comic.formato().nombre();
+        let comprimido = comic.compresion().codigo();
+        drop(comic);
+
+        let transaccion = self.db.unchecked_transaction().map_err(|e| e.to_string())?;
+        transaccion
+            .execute(
+                "UPDATE comics SET ruta = ?2, huella = ?3, tamano = ?4, modificado = ?5,
+                        formato = ?6, paginas = ?7, comprimido = ?8, error = NULL
+                 WHERE ruta = ?1",
+                params![
+                    texto_de(antes),
+                    texto_de(ahora),
+                    huella_ahora,
+                    tamano,
+                    modificado,
+                    formato,
+                    paginas,
+                    comprimido,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        if huella_antes != huella_ahora {
+            for tabla in [
+                "progreso",
+                "comics_nombres",
+                "portadas_elegidas",
+                "series_portadas",
+                "series_orden",
+                "comics_ignorados",
+            ] {
+                // Si la nueva huella ya tuviera algo (no debería), se queda lo suyo.
+                transaccion
+                    .execute(
+                        &format!("UPDATE OR IGNORE {tabla} SET huella = ?2 WHERE huella = ?1"),
+                        params![huella_antes, huella_ahora],
+                    )
+                    .map_err(|e| e.to_string())?;
+                transaccion
+                    .execute(
+                        &format!("DELETE FROM {tabla} WHERE huella = ?1"),
+                        [&huella_antes],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        if antes != ahora {
+            for tabla in ["series_forzadas", "archivos_propios"] {
+                transaccion
+                    .execute(
+                        &format!("UPDATE OR IGNORE {tabla} SET ruta = ?2 WHERE ruta = ?1"),
+                        params![texto_de(antes), texto_de(ahora)],
+                    )
+                    .map_err(|e| e.to_string())?;
+                transaccion
+                    .execute(
+                        &format!("DELETE FROM {tabla} WHERE ruta = ?1"),
+                        [texto_de(antes)],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        transaccion.commit().map_err(|e| e.to_string())?;
+
+        Ok(Sustitucion {
+            huella_antes,
+            huella_ahora,
+        })
+    }
+
     /// La clave del grupo al que pertenece una serie, escrita como se escriba.
     fn grupo_de(&self, serie: &str) -> Result<String, String> {
         let clave = clave_de_serie(serie);
@@ -1056,6 +1157,20 @@ impl Biblioteca {
         self.db
             .query_row(&format!("{SELECCION} WHERE c.id = ?1"), [id], ficha_de)
             .optional()
+            .map_err(|e| e.to_string())
+    }
+
+    /// Todos los cómics de la biblioteca que se pudieron abrir, por ruta.
+    pub fn comics(&self) -> Result<Vec<Ficha>, String> {
+        let mut consulta = self
+            .db
+            .prepare(&format!(
+                "{SELECCION} WHERE c.error IS NULL ORDER BY c.ruta"
+            ))
+            .map_err(|e| e.to_string())?;
+        consulta
+            .query_map([], ficha_de)
+            .and_then(Iterator::collect)
             .map_err(|e| e.to_string())
     }
 

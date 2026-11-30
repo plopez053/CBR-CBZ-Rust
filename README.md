@@ -17,7 +17,8 @@ Lector de cómics para Windows y Linux escrito en Rust, con biblioteca.
   dejándolo en blanco, vuelve a mostrarse el automático) y, en un cómic, también
   "Eliminar", que lo quita de la colección sin tocar el archivo (no vuelve a aparecer
   solo; para eso hay que quitar y volver a añadir su carpeta).
-  **Solo lee tus archivos: nunca los mueve ni los cambia.**
+  **Solo lee tus archivos: nunca los mueve ni los cambia.** Lo único que los toca es
+  comprimirlos, en su sitio y solo cuando tú lo pides (ver más abajo).
 - **Novedades:** avisa de los tomos y números que han salido después del último que
   tienes de cada serie, enseña el manga que más se lee, el cómic americano que sale esta
   semana y las noticias de las webs que elijas, con su foto. Al pulsar cualquier portada
@@ -43,18 +44,92 @@ Lector de cómics para Windows y Linux escrito en Rust, con biblioteca.
   se puede guardar en favoritos, con el botón derecho sobre su portada o desde su ficha
   ("Añadir a favoritos"), para buscarlo más adelante: quedan en la pestaña "Favoritos".
 
-## Compilar
+## Comprimir los cómics
 
-Hace falta [Rust](https://rustup.rs) y un compilador de C++, porque la librería de RAR
-y SQLite están en C/C++.
+Los cómics ocupan cada vez más (un tomo de manga escaneado pasa de 200 MB). La app puede
+guardarlos comprimidos sin perder nada: las páginas pasan de JPEG a **JPEG XL** por
+transcodificación, que conserva la información del JPEG tal cual (no se vuelve a
+codificar: no hay ninguna pérdida de calidad) y ocupa en torno a un 20 % menos. Las
+páginas que no son JPEG (PNG...) pasan a JPEG XL sin pérdida, píxel a píxel.
 
-**Windows:** las [Build Tools de Visual Studio](https://visualstudio.microsoft.com/es/visual-cpp-build-tools/)
-con "Desarrollo para el escritorio con C++" (el mismo requisito que pide `rustup`).
+- Se lee igual: el lector decodifica cada página al verla, como con los JPEG. No hay
+  que descomprimir nada para leer.
+- Se deshace igual: "Restaurar" devuelve los JPEG originales **byte a byte** (y PNG para
+  las páginas que eran PNG). Antes de sustituir un archivo se comprueba página a página
+  que vuelve igual; si algo no cuadra, el original se queda como está.
+- El progreso de lectura, el nombre, la portada elegida y el orden a mano se conservan.
+- Los CBR, CB7 y CBT comprimidos pasan a CBZ (el contenedor es un zip normal con páginas
+  `.jxl`, que otros lectores con JPEG XL también abren).
 
-**Linux:** `gcc` y `g++`. En Debian y Ubuntu:
+Dónde: con el botón derecho sobre un cómic de una serie ("Comprimir" > "Normal" o
+"Máxima", y "Restaurar"), sobre una serie ("Comprimir la serie", "Restaurar la serie") o,
+en Carpetas, "Comprimir" y "Restaurar" para "Lo leído" o "Toda la biblioteca".
+El cómic se queda en su carpeta. Va en segundo plano, de un cómic en otro, con el avance
+en la barra lateral y un "Cancelar": el cómic a medias se queda como estaba. Con
+"Normal", un tomo de 200 páginas tarda unos 10 s en comprimirse (se convierten varias
+páginas a la vez) y algo menos en restaurarse.
+
+También se puede hacer desde la terminal, sin abrir la app (con una carpeta, todos los
+cómics que haya dentro):
 
 ```sh
-sudo apt install build-essential
+cargo run --release -p comic-compresion --example comprimir -- "ruta/al/comic.cbz"
+cargo run --release -p comic-compresion --example comprimir -- --restaurar "ruta/al/comic.cbz"
+```
+
+### Compresión máxima
+
+Para lo que ya has leído, "Comprimir" > "Máxima" guarda las páginas en un formato propio
+que ocupa bastante menos que el JPEG XL, también sin perder nada:
+
+| Vinland Saga, tomo 27 (205 páginas) | Tamaño |
+|---|---|
+| Original (CBZ) | 161 MB |
+| Normal (JPEG XL) | 127 MB |
+| Máxima | 106 MB |
+
+- Para leerlo hay que restaurarlo antes: si intentas abrirlo, la app avisa y no lo abre.
+- Tarda unos 2,5 s por página en cada sentido con un núcleo, y se reparte entre todos:
+  el tomo de la tabla se comprime en unos 3 minutos y se restaura en 1,5 (Ryzen 5 3600,
+  11 hilos). Cada página se comprueba antes de sustituir el original.
+- "Restaurar" devuelve los JPEG originales, byte a byte.
+- Admite JPEG secuenciales y progresivos. Lo que no admite (PNG, JPEG raros...) va en
+  JPEG XL.
+
+El formato está en el crate `comic-archivo`, escrito desde cero para esto: descodifica
+cada JPEG hasta sus coeficientes y los vuelve a comprimir prediciendo cada uno a partir
+de los bloques vecinos (con la continuidad de los píxeles entre bloques) y de lo ya visto
+del bloque, mezclando muchos modelos. Recorre la página por bandas de frecuencia, no
+bloque a bloque, para que al predecir cada coeficiente ya se conozcan las frecuencias
+bajas de los bloques de la derecha y de abajo. Es de la misma familia que paq8px, el
+compresor experimental que más comprime JPEG: comprime algo menos que él, pero es más de
+diez veces más rápido (paq8px tarda de 30 a 50 s por página), no depende de ningún
+programa externo y tiene el formato congelado: lo comprimido hoy se podrá abrir siempre.
+
+```sh
+cargo run --release -p comic-compresion --example comprimir -- --maxima "ruta/al/comic.cbz"
+```
+
+Más que esto, sin perder nada, apenas se puede. Para ganar mucho más habría que
+recodificar con pérdida, y eso no se hace: las páginas ya vienen en JPEG de calidad 70-75,
+donde cada vuelta se nota. Pasar las páginas a blanco y negro tampoco: un manga escaneado
+tiene muchos grises (tramas, sombras, bordes suavizados) que se perderían.
+
+## Compilar
+
+Hace falta [Rust](https://rustup.rs), un compilador de C++ y `cmake`, porque la librería
+de RAR, SQLite y libjxl (JPEG XL) están en C/C++. libjxl se compila la primera vez (tarda
+unos minutos) y queda en `target/`.
+
+**Windows:** las [Build Tools de Visual Studio](https://visualstudio.microsoft.com/es/visual-cpp-build-tools/)
+con "Desarrollo para el escritorio con C++" (el mismo requisito que pide `rustup`), que
+incluyen `cmake` (si `cargo` no lo encuentra, hay que marcar "Herramientas de CMake de C++
+para Windows" en el instalador o instalar [cmake](https://cmake.org/download/) aparte).
+
+**Linux:** `gcc`, `g++` y `cmake`. En Debian y Ubuntu:
+
+```sh
+sudo apt install build-essential cmake
 ```
 
 Para que funcionen los selectores de archivos y carpetas hace falta `xdg-desktop-portal`,
@@ -149,6 +224,9 @@ que cambian en IBM Plex Mono; las dos fuentes van dentro del programa (licencia 
 |---|---|
 | `comic-core` | Abrir cómics de cada formato y leer sus metadatos |
 | `comic-imagen` | Decodificar y encoger imágenes (se optimiza también en desarrollo) |
+| `comic-jxl` | JPEG XL con libjxl enlazado: transcodificar JPEG, reconstruirlo y decodificar |
+| `comic-archivo` | Formato propio de la compresión máxima: los JPEG, un tercio más pequeños, sin pérdida |
+| `comic-compresion` | Comprimir (normal o máxima) y restaurar cómics, comprobando cada página |
 | `comic-biblioteca` | Base de datos SQLite: carpetas, escaneo, series y progreso |
 | `comic-novedades` | Novedades: AniList, Metron y RSS (solo consulta, en un hilo aparte) |
 | `comic-app` | La interfaz (egui): biblioteca, novedades, miniaturas y lector |

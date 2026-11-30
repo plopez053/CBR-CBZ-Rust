@@ -216,6 +216,18 @@ pub fn borrar_en_disco(carpeta: &Path, huella: &str) {
     }
 }
 
+/// Cambia de huella la miniatura guardada de un cómic cuyo archivo se ha convertido: la
+/// portada es la misma, no hace falta sacarla otra vez.
+pub fn renombrar_en_disco(carpeta: &Path, antes: &str, ahora: &str) {
+    let de = carpeta.join(format!("{antes}.jpg"));
+    let a = carpeta.join(format!("{ahora}.jpg"));
+    if let Err(e) = fs::rename(&de, &a) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("[miniaturas] No se pudo renombrar {}: {e}", de.display());
+        }
+    }
+}
+
 /// Abre el cómic, decodifica su portada y la deja al tamaño de disco.
 fn sacar_del_comic(portada: &Portada, encogedor: &mut Encogedor) -> Result<Imagen, String> {
     let mut comic = Comic::abrir(&portada.ruta)?;

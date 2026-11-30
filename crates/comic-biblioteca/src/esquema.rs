@@ -4,7 +4,7 @@
 
 use rusqlite::Connection;
 
-const MIGRACIONES: [&str; 12] = [
+const MIGRACIONES: [&str; 14] = [
     // 1: carpetas, cómics y progreso.
     "
     CREATE TABLE carpetas (
@@ -164,6 +164,24 @@ const MIGRACIONES: [&str; 12] = [
         huella   TEXT NOT NULL,
         posicion INTEGER NOT NULL,
         PRIMARY KEY (grupo, huella)
+    );
+    ",
+    // 13: si las páginas del cómic están en JPEG XL (comprimido con `comic-compresion`).
+    "
+    ALTER TABLE comics ADD COLUMN comprimido INTEGER NOT NULL DEFAULT 0;
+    ",
+    // 14: `comprimido` pasa a valer 0 (como vinieron), 1 (JPEG XL) o 2 (compresión
+    // máxima). Las tablas `ajustes` y `archivados` eran para guardar lo comprimido al
+    // máximo en otra carpeta; ya no se usan (se comprime en el sitio), pero se quedan:
+    // las bibliotecas que ya pasaron por esta versión las tienen.
+    "
+    CREATE TABLE ajustes (
+        clave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL
+    );
+    CREATE TABLE archivados (
+        ruta     TEXT PRIMARY KEY,
+        original TEXT NOT NULL
     );
     ",
 ];

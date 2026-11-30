@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 comic-biblioteca = { path = "../comic-biblioteca" }
+comic-compresion = { path = "../comic-compresion" }
 comic-core = { path = "../comic-core" }
 comic-imagen = { path = "../comic-imagen" }
 comic-novedades = { path = "../comic-novedades" }

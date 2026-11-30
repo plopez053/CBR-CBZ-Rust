@@ -19,7 +19,7 @@ use crate::{texto_de, Biblioteca};
 /// Versión del análisis de metadatos (nombres, series...). Al subirla, el siguiente
 /// escaneo vuelve a leer todos los cómics aunque sus archivos no hayan cambiado, para
 /// que se beneficien de lo que se haya mejorado.
-const VERSION_ANALISIS: i64 = 2;
+const VERSION_ANALISIS: i64 = 3;
 
 /// Extensiones de los archivos que se miran al escanear. Dentro, el formato se
 /// reconoce por el contenido, así que un `.cbr` que en realidad es un zip vale igual.
@@ -403,7 +403,7 @@ pub(crate) fn es_archivo_de_comic(nombre: &str) -> bool {
 }
 
 /// Tamaño y fecha de modificación (ms desde 1970): si no cambian, el archivo tampoco.
-fn sello(ruta: &Path) -> (i64, i64) {
+pub(crate) fn sello(ruta: &Path) -> (i64, i64) {
     let Ok(datos) = fs::metadata(ruta) else {
         return (0, 0);
     };
@@ -612,6 +612,8 @@ struct Leido {
     serie_carpeta: Option<String>,
     formato: &'static str,
     paginas: usize,
+    /// Cómo están guardadas las páginas (ver `Compresion::codigo`).
+    comprimido: i64,
     error: Option<String>,
     metadatos: Metadatos,
 }
@@ -626,6 +628,7 @@ fn leer_comic(ruta: &Path, raiz: &Path) -> Leido {
             serie_carpeta: None,
             formato: comic.formato().nombre(),
             paginas: comic.paginas().len(),
+            comprimido: comic.compresion().codigo(),
             error: None,
             metadatos: comic.metadatos(),
         },
@@ -635,6 +638,7 @@ fn leer_comic(ruta: &Path, raiz: &Path) -> Leido {
             serie_carpeta: None,
             formato: Formato::detectar(ruta).map_or("?", Formato::nombre),
             paginas: 0,
+            comprimido: 0,
             error: Some(error),
             metadatos: ruta
                 .file_stem()
@@ -760,9 +764,10 @@ fn guardar(
                  carpeta, ruta, tamano, modificado, huella, formato, paginas, error,
                  serie, numero, volumen, total, titulo, anio, mes, resumen,
                  guion, dibujo, editorial, generos, idioma, derecha_a_izquierda, portada,
-                 serie_clave, analisis, serie_carpeta)
+                 serie_clave, analisis, serie_carpeta, comprimido)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                     ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)
+                     ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26,
+                     ?27)
              ON CONFLICT(ruta) DO UPDATE SET
                  carpeta = excluded.carpeta,
                  tamano = excluded.tamano,
@@ -788,7 +793,8 @@ fn guardar(
                  portada = excluded.portada,
                  serie_clave = excluded.serie_clave,
                  analisis = excluded.analisis,
-                 serie_carpeta = excluded.serie_carpeta",
+                 serie_carpeta = excluded.serie_carpeta,
+                 comprimido = excluded.comprimido",
             params![
                 carpeta,
                 texto_de(ruta),
@@ -816,6 +822,7 @@ fn guardar(
                 leido.serie_clave,
                 VERSION_ANALISIS,
                 leido.serie_carpeta,
+                leido.comprimido,
             ],
         )
         .map_err(|e| e.to_string())?;

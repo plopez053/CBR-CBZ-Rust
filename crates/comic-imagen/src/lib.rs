@@ -7,6 +7,7 @@
 //! si lo fuera, se volvería a compilar en quien lo use, sin optimizar.
 
 use fast_image_resize as fr;
+use image::ImageEncoder;
 
 /// Una imagen en RGBA de 8 bits, sin premultiplicar.
 pub struct Imagen {
@@ -16,8 +17,20 @@ pub struct Imagen {
     pub rgba: Vec<u8>,
 }
 
-/// Decodifica una página (JPG, PNG, WebP...). El formato se deduce de los bytes.
+/// Decodifica una página (JPG, PNG, WebP, JPEG XL...). El formato se deduce de los bytes.
 pub fn decodificar(bytes: &[u8]) -> Result<Imagen, String> {
+    if comic_archivo::es_archivo(bytes) {
+        // Una página archivada: primero vuelve a ser el JPEG que era.
+        return decodificar(&comic_archivo::descomprimir_pagina(bytes)?);
+    }
+    if comic_jxl::es_jxl(bytes) {
+        let decodificada = comic_jxl::decodificar(bytes).map_err(|e| e.to_string())?;
+        return Ok(Imagen {
+            ancho: decodificada.ancho,
+            alto: decodificada.alto,
+            rgba: decodificada.rgba,
+        });
+    }
     let imagen = image::load_from_memory(bytes)
         .map_err(|e| e.to_string())?
         .to_rgba8();
@@ -50,6 +63,58 @@ pub fn codificar_jpeg(imagen: &Imagen, calidad: u8) -> Result<Vec<u8>, String> {
         )
         .map_err(|e| e.to_string())?;
     Ok(bytes)
+}
+
+/// Comprime una imagen en PNG, sin pérdida. Si es gris y opaca, se guarda en gris, y si
+/// es opaca, sin canal alfa: ocupa menos y se lee igual.
+pub fn codificar_png(imagen: &Imagen) -> Result<Vec<u8>, String> {
+    let (gris, opaca) = gris_y_opaca(&imagen.rgba);
+    let pixeles: Vec<u8> = imagen
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b, a]| {
+            let n = match (gris, opaca) {
+                (true, true) => 1,
+                (true, false) => 2,
+                (false, true) => 3,
+                (false, false) => 4,
+            };
+            let valores = if gris { [r, a, 0, 0] } else { [r, g, b, a] };
+            valores.into_iter().take(n)
+        })
+        .collect();
+    let tipo = match (gris, opaca) {
+        (true, true) => image::ExtendedColorType::L8,
+        (true, false) => image::ExtendedColorType::La8,
+        (false, true) => image::ExtendedColorType::Rgb8,
+        (false, false) => image::ExtendedColorType::Rgba8,
+    };
+
+    let mut bytes = Vec::new();
+    image::codecs::png::PngEncoder::new_with_quality(
+        &mut bytes,
+        image::codecs::png::CompressionType::Best,
+        image::codecs::png::FilterType::Adaptive,
+    )
+    .write_image(&pixeles, imagen.ancho, imagen.alto, tipo)
+    .map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
+/// Dice si una imagen RGBA es gris (R = G = B en todos los píxeles) y si es opaca.
+pub fn gris_y_opaca(rgba: &[u8]) -> (bool, bool) {
+    let mut gris = true;
+    let mut opaca = true;
+    for &[r, g, b, a] in rgba.as_chunks::<4>().0 {
+        gris &= r == g && g == b;
+        opaca &= a == 255;
+        if !gris && !opaca {
+            break;
+        }
+    }
+    (gris, opaca)
 }
 
 /// Encoge imágenes. Guarda búferes internos entre llamadas: reutilizarlo para varias
@@ -136,6 +201,35 @@ mod tests {
         assert_eq!((leida.ancho, leida.alto), (40, 60));
         // El JPEG pierde algo, pero un gris liso tiene que seguir casi igual.
         assert!(leida.rgba.iter().step_by(4).all(|&r| r.abs_diff(128) <= 2));
+    }
+
+    #[test]
+    fn un_png_gris_va_y_vuelve_exacto() {
+        let mut imagen = gris(8, 4);
+        // `gris` deja el alfa a 128: opaca del todo para este caso.
+        for alfa in imagen.rgba.iter_mut().skip(3).step_by(4) {
+            *alfa = 255;
+        }
+        imagen.rgba[0] = 7;
+        imagen.rgba[1] = 7;
+        imagen.rgba[2] = 7;
+        assert_eq!(gris_y_opaca(&imagen.rgba), (true, true));
+        let png = codificar_png(&imagen).unwrap();
+        let leida = decodificar(&png).unwrap();
+        assert_eq!(leida.rgba, imagen.rgba);
+    }
+
+    #[test]
+    fn un_png_en_color_va_y_vuelve_exacto() {
+        let rgba: Vec<u8> = (0..6 * 3 * 4).map(|i| (i * 37 % 256) as u8).collect();
+        let imagen = Imagen {
+            ancho: 6,
+            alto: 3,
+            rgba,
+        };
+        assert_eq!(gris_y_opaca(&imagen.rgba), (false, false));
+        let png = codificar_png(&imagen).unwrap();
+        assert_eq!(decodificar(&png).unwrap().rgba, imagen.rgba);
     }
 
     #[test]

@@ -1403,3 +1403,32 @@ fn se_puede_marcar_como_leido_y_como_no_leido() {
     p.biblioteca.marcar_leido(&roto.huella, true).unwrap();
     assert!(p.biblioteca.progreso(&roto.huella).unwrap().is_none());
 }
+
+#[test]
+fn convertir_un_comic_en_su_sitio_conserva_su_progreso() {
+    let dir = TempDir::new().unwrap();
+    let comics = dir.path().join("comics");
+    let antes = comics.join("Saga").join("Saga 01.cbr");
+    crear_cbz(&antes, 3, None);
+
+    let mut biblioteca = Biblioteca::abrir(dir.path().join("biblioteca.db")).unwrap();
+    biblioteca.agregar_carpeta(&comics).unwrap();
+    escanear(&mut biblioteca);
+    let ficha = biblioteca.comics().unwrap().remove(0);
+    biblioteca.guardar_progreso(&ficha.huella, 2, true).unwrap();
+
+    // Lo que hace la app al comprimir un CBR: el contenido cambia y pasa a `.cbz`.
+    let ahora = antes.with_extension("cbz");
+    crear_cbz(&ahora, 4, None);
+    fs::remove_file(&antes).unwrap();
+    let sustitucion = biblioteca.archivo_sustituido(&antes, &ahora).unwrap();
+    assert_ne!(sustitucion.huella_antes, sustitucion.huella_ahora);
+    escanear(&mut biblioteca);
+
+    let fichas = biblioteca.comics().unwrap();
+    assert_eq!(fichas.len(), 1, "ni se pierde ni sale repetido");
+    assert_eq!(fichas[0].ruta, ahora);
+    assert_eq!(fichas[0].paginas, 4);
+    let progreso = fichas[0].progreso.expect("conserva el progreso");
+    assert_eq!((progreso.pagina, progreso.terminado), (2, true));
+}

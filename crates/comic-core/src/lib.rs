@@ -10,7 +10,42 @@ use std::path::{Path, PathBuf};
 pub use metadatos::Metadatos;
 
 /// Extensiones que consideramos páginas de un cómic.
-const EXTENSIONES_IMAGEN: [&str; 8] = ["jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff"];
+/// `car` son las páginas archivadas con `comic-archivo`.
+const EXTENSIONES_IMAGEN: [&str; 10] = [
+    "jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "jxl", "car",
+];
+
+/// Cómo están guardadas las páginas de un cómic.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Compresion {
+    /// Como vinieron (JPEG, PNG...).
+    #[default]
+    Ninguna,
+    /// En JPEG XL, como las deja "Comprimir": se leen igual de rápido.
+    JpegXl,
+    /// Archivadas: en el formato de `comic-archivo` (y en JPEG XL las que ese formato no
+    /// admite). Ocupan menos, pero cada página tarda unos segundos en abrirse.
+    Archivo,
+}
+
+impl Compresion {
+    /// Para guardarlo en la base de datos.
+    pub fn codigo(self) -> i64 {
+        match self {
+            Compresion::Ninguna => 0,
+            Compresion::JpegXl => 1,
+            Compresion::Archivo => 2,
+        }
+    }
+
+    pub fn de_codigo(codigo: i64) -> Compresion {
+        match codigo {
+            1 => Compresion::JpegXl,
+            2 => Compresion::Archivo,
+            _ => Compresion::Ninguna,
+        }
+    }
+}
 
 /// Dice si el nombre de un archivo dentro de un cómic es una página.
 ///
@@ -113,6 +148,8 @@ pub struct Comic {
     ruta: PathBuf,
     formato: Formato,
     contenedor: Box<dyn Contenedor>,
+    /// Todos los archivos que hay dentro, en el orden del contenedor.
+    archivos: Vec<String>,
     paginas: Vec<String>,
     /// Dónde está su `ComicInfo.xml`, si tiene.
     comic_info: Option<String>,
@@ -140,13 +177,14 @@ impl Comic {
             .min_by_key(|n| n.matches('/').count())
             .cloned();
 
-        let mut paginas: Vec<String> = nombres.into_iter().filter(|n| es_imagen(n)).collect();
+        let mut paginas: Vec<String> = nombres.iter().filter(|n| es_imagen(n)).cloned().collect();
         paginas.sort_by(|a, b| natord::compare(a, b));
 
         Ok(Comic {
             ruta: ruta.to_path_buf(),
             formato,
             contenedor,
+            archivos: nombres,
             paginas,
             comic_info,
         })
@@ -159,6 +197,41 @@ impl Comic {
     /// Nombres de las páginas, ya ordenados.
     pub fn paginas(&self) -> &[String] {
         &self.paginas
+    }
+
+    /// Dónde está el cómic.
+    pub fn ruta(&self) -> &Path {
+        &self.ruta
+    }
+
+    /// Todos los archivos que hay dentro (páginas, `ComicInfo.xml`, lo que sea), en el
+    /// orden en que están guardados.
+    pub fn archivos(&self) -> &[String] {
+        &self.archivos
+    }
+
+    /// Cómo están guardadas sus páginas: como vinieron, en JPEG XL o archivadas.
+    pub fn compresion(&self) -> Compresion {
+        let extensiones: Vec<String> = self
+            .paginas
+            .iter()
+            .map(|p| p.rsplit('.').next().unwrap_or("").to_lowercase())
+            .collect();
+        let todas =
+            |f: &dyn Fn(&str) -> bool| !extensiones.is_empty() && extensiones.iter().all(|e| f(e));
+        if todas(&|e| e == "jxl") {
+            Compresion::JpegXl
+        } else if todas(&|e| e == "jxl" || e == "car") {
+            Compresion::Archivo
+        } else {
+            Compresion::Ninguna
+        }
+    }
+
+    /// Bytes (sin decodificar) de cualquier archivo de dentro, por su nombre tal como
+    /// lo da [`Comic::archivos`].
+    pub fn leer_archivo(&mut self, nombre: &str) -> Result<Vec<u8>, String> {
+        self.contenedor.leer(nombre)
     }
 
     /// Serie, número, autores... Primero lo que diga su `ComicInfo.xml` y, para lo que

@@ -15,8 +15,11 @@ use std::time::{Duration, Instant};
 use comic_biblioteca::{
     Biblioteca, Carpeta, Ficha, Informe, Movimiento, Portada, Progreso, Resumen, Serie,
 };
+use comic_compresion::Accion;
+use comic_core::Compresion as EstadoPaginas;
 use eframe::egui::{self, Color32, FontId, Rect, Stroke, StrokeKind};
 
+use crate::compresion::{Compresion, Trabajo};
 use crate::dialogos::{self, Dialogo};
 use crate::elegir_portada::{self as portada, ElegirPortada, ElegirPortadaDeSerie};
 use crate::estilo::{self, Colores};
@@ -234,6 +237,8 @@ pub struct VistaBiblioteca {
     icono: Option<(f32, egui::TextureHandle)>,
 
     escaneo: Option<Escaneo>,
+    /// La cola de cómics que se están comprimiendo o descomprimiendo.
+    compresion: Compresion,
     /// Una búsqueda de cómics movidos en marcha en otro hilo.
     reubicando: Option<Receiver<Result<Informe, String>>>,
     /// Lo que resultó de la última búsqueda de cómics movidos.
@@ -311,6 +316,7 @@ impl VistaBiblioteca {
             fotograma: 0,
             icono: None,
             escaneo: None,
+            compresion: Compresion::nueva(),
             reubicando: None,
             aviso_carpetas: None,
             reescanear: false,
@@ -455,6 +461,103 @@ impl VistaBiblioteca {
                 ctx.request_repaint_after(RECARGA_DURANTE_ESCANEO);
             }
         }
+    }
+
+    /// Pone en la cola `fichas` para convertirlas según `accion`: comprimir normal (JPEG
+    /// XL), comprimir al máximo o restaurar. Se quedan en su carpeta; las que ya están
+    /// como se pide se saltan.
+    fn pedir_compresion(&mut self, fichas: &[Ficha], accion: Accion, ctx: &egui::Context) {
+        let trabajos: Vec<Trabajo> = fichas
+            .iter()
+            .filter(|f| match accion {
+                Accion::Comprimir => f.compresion == EstadoPaginas::Ninguna,
+                Accion::Archivar => f.compresion != EstadoPaginas::Archivo,
+                Accion::Descomprimir => f.compresion != EstadoPaginas::Ninguna,
+            })
+            .filter(|f| f.error.is_none() && f.paginas > 0 && !f.ruta.is_dir())
+            .map(|f| Trabajo {
+                ruta: f.ruta.clone(),
+                nombre: nombre_de_comic(f),
+                accion,
+            })
+            .collect();
+        if trabajos.is_empty() {
+            return;
+        }
+        eprintln!("[compresion] {} cómics en cola", trabajos.len());
+        self.compresion.pedir(trabajos, ctx);
+    }
+
+    /// Comprime o restaura todos los cómics de la serie `clave`.
+    /// Comprime o restaura toda la biblioteca o, con `solo_leido`, los cómics terminados.
+    fn pedir_compresion_de_biblioteca(
+        &mut self,
+        accion: Accion,
+        solo_leido: bool,
+        ctx: &egui::Context,
+    ) {
+        match self.biblioteca.comics() {
+            Ok(fichas) => {
+                let fichas: Vec<Ficha> = fichas
+                    .into_iter()
+                    .filter(|f| !solo_leido || f.progreso.is_some_and(|p| p.terminado))
+                    .collect();
+                self.pedir_compresion(&fichas, accion, ctx);
+            }
+            Err(e) => self.mostrar_error(format!("No se pudo leer la biblioteca: {e}")),
+        }
+    }
+
+    fn pedir_compresion_de_serie(&mut self, clave: &str, accion: Accion, ctx: &egui::Context) {
+        match self.biblioteca.comics_de_serie(clave) {
+            Ok(fichas) => self.pedir_compresion(&fichas, accion, ctx),
+            Err(e) => self.mostrar_error(format!("No se pudo leer la serie: {e}")),
+        }
+    }
+
+    /// Recoge los cómics que han terminado de convertirse: la biblioteca pasa a la nueva
+    /// huella el progreso y lo demás, y la miniatura guardada cambia de nombre para no
+    /// tener que sacarla otra vez.
+    fn seguir_compresion(&mut self) {
+        let terminados = self.compresion.terminados();
+        if terminados.is_empty() {
+            return;
+        }
+        for terminado in terminados {
+            let trabajo = terminado.trabajo;
+            match terminado.resultado {
+                Ok(hecho) => {
+                    match self
+                        .biblioteca
+                        .archivo_sustituido(&trabajo.ruta, &hecho.ruta)
+                    {
+                        Ok(sustitucion) => {
+                            if sustitucion.huella_antes != sustitucion.huella_ahora {
+                                miniaturas::renombrar_en_disco(
+                                    &self.carpeta_miniaturas,
+                                    &sustitucion.huella_antes,
+                                    &sustitucion.huella_ahora,
+                                );
+                                self.texturas
+                                    .retain(|(h, _), _| h != &sustitucion.huella_antes);
+                                self.sin_miniatura.remove(&sustitucion.huella_antes);
+                                self.pedido.clear();
+                            }
+                        }
+                        Err(e) => self.mostrar_error(format!(
+                            "{}: convertido, pero la biblioteca no se pudo actualizar: {e}",
+                            trabajo.nombre
+                        )),
+                    }
+                }
+                Err(e) => {
+                    if e != "Cancelado" {
+                        self.mostrar_error(format!("{}: {e}", trabajo.nombre));
+                    }
+                }
+            }
+        }
+        self.recargar();
     }
 
     /// Busca en `raiz` los cómics que se han movido de sitio y corrige sus rutas, en otro
@@ -814,6 +917,16 @@ impl VistaBiblioteca {
                     self.restablecer_orden(clave);
                     ui.close();
                 }
+                ui.separator();
+                if let Some(accion) =
+                    submenu_comprimir(ui, "Comprimir la serie", true, &mut zona_submenu)
+                {
+                    self.pedir_compresion_de_serie(clave, accion, ui.ctx());
+                }
+                if ui.button("Restaurar la serie").clicked() {
+                    self.pedir_compresion_de_serie(clave, Accion::Descomprimir, ui.ctx());
+                    ui.close();
+                }
             }
             if let Renombrable::Comic(huella) = &objetivo {
                 let leido = self
@@ -830,6 +943,26 @@ impl VistaBiblioteca {
                 if ui.button(texto).clicked() {
                     self.marcar_leido(huella, !leido);
                     ui.close();
+                }
+                if let Some(ficha) = &ficha {
+                    if ficha.compresion != EstadoPaginas::Archivo {
+                        let normal = ficha.compresion == EstadoPaginas::Ninguna;
+                        if let Some(accion) =
+                            submenu_comprimir(ui, "Comprimir", normal, &mut zona_submenu)
+                        {
+                            self.pedir_compresion(std::slice::from_ref(ficha), accion, ui.ctx());
+                        }
+                    }
+                    if ficha.compresion != EstadoPaginas::Ninguna
+                        && ui.button("Restaurar").clicked()
+                    {
+                        self.pedir_compresion(
+                            std::slice::from_ref(ficha),
+                            Accion::Descomprimir,
+                            ui.ctx(),
+                        );
+                        ui.close();
+                    }
                 }
                 // Apartado del resto, para no darle sin querer.
                 ui.separator();
@@ -915,6 +1048,7 @@ impl VistaBiblioteca {
         self.fotograma += 1;
         self.seguir_escaneo(&ctx);
         self.seguir_reubicacion(&ctx);
+        self.seguir_compresion();
         self.novedades.seguir(&ctx, &self.biblioteca);
         self.recibir_miniaturas(&ctx);
         let leyendo = self.seguir_leyendo.first().map(Ficha::portada);
@@ -1178,38 +1312,84 @@ impl VistaBiblioteca {
 
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(14.0);
-            // Estado del escaneo o, si no se está escaneando, lo que hay.
+            // Estado del escaneo o de la compresión o, si no hay nada en marcha, lo que
+            // hay. Una línea corta (la barra es estrecha) y, al comprimir, una barra fina
+            // con las páginas hechas.
+            let (texto, girando, fraccion) = match &self.escaneo {
+                Some(escaneo) => {
+                    let hechos = escaneo.hechos.load(Ordering::Relaxed);
+                    let total = escaneo.total.load(Ordering::Relaxed);
+                    let texto = if total > 0 {
+                        format!("Escaneando {hechos} de {total}")
+                    } else {
+                        "Buscando cómics".to_string()
+                    };
+                    (texto, true, None)
+                }
+                None if self.compresion.activa() => {
+                    let estado = self.compresion.estado();
+                    let mut texto = estado
+                        .accion
+                        .map_or("Comprimiendo", Accion::gerundio)
+                        .to_string();
+                    if estado.total > 1 {
+                        let actual = (estado.hechos + 1).min(estado.total);
+                        texto.push_str(&format!(" {actual} de {}", estado.total));
+                    }
+                    let fraccion = (estado.paginas_total > 0)
+                        .then(|| estado.paginas_hechas as f32 / estado.paginas_total as f32);
+                    (texto, true, fraccion)
+                }
+                None => {
+                    let comics: usize = self.series.iter().map(|s| s.comics).sum();
+                    let texto = format!(
+                        "{} {}, {} {}",
+                        self.series.len(),
+                        plural(self.series.len(), "serie", "series"),
+                        comics,
+                        plural(comics, "cómic", "cómics"),
+                    );
+                    (texto, false, None)
+                }
+            };
+            // De abajo arriba: primero la barra, encima el texto.
+            if let Some(fraccion) = fraccion {
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    let ancho = (ui.available_width() - 10.0).max(0.0);
+                    let (zona, _) =
+                        ui.allocate_exact_size(egui::vec2(ancho, 2.0), egui::Sense::hover());
+                    ui.painter().rect_filled(zona, 1.0, c.borde);
+                    let mut hecho = zona;
+                    hecho.set_width(zona.width() * fraccion.clamp(0.0, 1.0));
+                    ui.painter().rect_filled(hecho, 1.0, c.acento);
+                });
+                ui.add_space(6.0);
+            }
             ui.horizontal(|ui| {
                 ui.add_space(10.0);
-                let texto = match &self.escaneo {
-                    Some(escaneo) => {
-                        ui.spinner();
-                        let hechos = escaneo.hechos.load(Ordering::Relaxed);
-                        let total = escaneo.total.load(Ordering::Relaxed);
-                        if total > 0 {
-                            format!("Escaneando {hechos} de {total}")
-                        } else {
-                            "Buscando cómics".to_string()
-                        }
-                    }
-                    None => {
-                        let comics: usize = self.series.iter().map(|s| s.comics).sum();
-                        format!(
-                            "{} {}, {} {}",
-                            self.series.len(),
-                            plural(self.series.len(), "serie", "series"),
-                            comics,
-                            plural(comics, "cómic", "cómics"),
-                        )
-                    }
-                };
-                ui.label(
-                    egui::RichText::new(texto)
-                        .size(12.0)
-                        .color(c.texto_secundario),
+                if girando {
+                    ui.add(egui::Spinner::new().size(10.0).color(c.texto_secundario));
+                    ui.add_space(2.0);
+                }
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(texto)
+                            .size(12.0)
+                            .color(c.texto_secundario),
+                    )
+                    .truncate(),
                 );
             });
             ui.add_space(8.0);
+            if self.compresion.activa() {
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    if ui.add(boton_texto(c, "Cancelar")).clicked() {
+                        self.compresion.cancelar();
+                    }
+                });
+            }
 
             let oscuro = ui.ctx().theme() == egui::Theme::Dark;
             let tema = if oscuro { "Tema claro" } else { "Tema oscuro" };
@@ -1379,12 +1559,7 @@ impl VistaBiblioteca {
             ui.label(
                 egui::RichText::new("Añade la carpeta donde guardas tus cómics.").color(c.texto),
             );
-            ui.label(
-                egui::RichText::new(
-                    "La biblioteca solo los lee: nunca mueve ni cambia tus archivos.",
-                )
-                .color(c.texto_secundario),
-            );
+            ui.label(egui::RichText::new("La biblioteca solo los lee.").color(c.texto_secundario));
             ui.add_space(20.0);
             if ui.add(boton_subrayado(c, "Añadir carpeta")).clicked() {
                 self.dialogo_pedido = Some(Dialogo::CarpetaDeBiblioteca);
@@ -1403,6 +1578,8 @@ impl VistaBiblioteca {
         let mut reubicar = None;
         let mut quitar = None;
         let mut reescanear = false;
+        // (qué hacer, si solo con lo leído) elegido en "Comprimir" o "Restaurar".
+        let mut compresion_pedida: Option<(Accion, bool)> = None;
         let mut anadir_a = None;
         let mut crear = None;
         let mut cancelar_nueva = false;
@@ -1414,11 +1591,8 @@ impl VistaBiblioteca {
                     ui.set_max_width(760.0);
                     ui.label(estilo::titulo("Carpetas", 24.0, c.texto));
                     ui.label(
-                        egui::RichText::new(
-                            "La biblioteca solo lee estas carpetas: nunca mueve ni cambia \
-                                 tus archivos.",
-                        )
-                        .color(c.texto_secundario),
+                        egui::RichText::new("La biblioteca solo lee estas carpetas.")
+                            .color(c.texto_secundario),
                     );
                     ui.add_space(18.0);
 
@@ -1590,6 +1764,25 @@ impl VistaBiblioteca {
                         if boton.clicked() {
                             reescanear = true;
                         }
+                        let libre = !escaneando && !self.compresion.activa();
+                        ui.add_enabled_ui(libre, |ui| {
+                            menu_de_texto(ui, c, "Comprimir", |ui| {
+                                for (nombre, accion) in
+                                    [("Normal", Accion::Comprimir), ("Máxima", Accion::Archivar)]
+                                {
+                                    ui.menu_button(nombre, |ui| {
+                                        if let Some(solo_leido) = alcance(ui) {
+                                            compresion_pedida = Some((accion, solo_leido));
+                                        }
+                                    });
+                                }
+                            });
+                            menu_de_texto(ui, c, "Restaurar", |ui| {
+                                if let Some(solo_leido) = alcance(ui) {
+                                    compresion_pedida = Some((Accion::Descomprimir, solo_leido));
+                                }
+                            });
+                        });
                     });
 
                     if let Some(nombre) = &mut self.nueva_carpeta {
@@ -1673,6 +1866,10 @@ impl VistaBiblioteca {
         if reescanear {
             let ctx = ui.ctx().clone();
             self.escanear(&ctx);
+        }
+        if let Some((accion, solo_leido)) = compresion_pedida {
+            let ctx = ui.ctx().clone();
+            self.pedir_compresion_de_biblioteca(accion, solo_leido, &ctx);
         }
     }
 
@@ -3124,4 +3321,74 @@ pub(crate) fn texto_ajustado(
         overflow_character: Some('…'),
     };
     ui.painter().layout_job(trabajo)
+}
+
+/// El submenú "Comprimir" del botón derecho: "Normal" (JPEG XL: un 20 % menos y se lee
+/// igual) y "Máxima" (el formato de archivo: un tercio menos, más lento). `normal` dice si
+/// se ofrece la primera (no, si ya está en JPEG XL). Devuelve lo elegido, si se elige.
+fn submenu_comprimir(
+    ui: &mut egui::Ui,
+    titulo: &str,
+    normal: bool,
+    zona_submenu: &mut Option<Rect>,
+) -> Option<Accion> {
+    let mut elegida = None;
+    let mut zona = None;
+    let boton = ui.menu_button(titulo, |ui| {
+        ui.set_min_width(120.0);
+        if normal && ui.button("Normal").clicked() {
+            elegida = Some(Accion::Comprimir);
+        }
+        if ui.button("Máxima").clicked() {
+            elegida = Some(Accion::Archivar);
+        }
+        zona = Some(ui.min_rect());
+    });
+    if let Some(zona) = zona {
+        estilo::cerrar_submenu_al_alejarse(ui, zona, boton.response.rect);
+        *zona_submenu = Some(zona);
+    }
+    if elegida.is_some() {
+        ui.close();
+    }
+    elegida
+}
+
+/// Las dos opciones de a qué cómics se aplica algo de toda la biblioteca. Devuelve, si se
+/// ha elegido una, si es solo a lo leído.
+fn alcance(ui: &mut egui::Ui) -> Option<bool> {
+    ui.set_min_width(150.0);
+    let mut elegido = None;
+    if ui.button("Lo leído").clicked() {
+        elegido = Some(true);
+    }
+    if ui.button("Toda la biblioteca").clicked() {
+        elegido = Some(false);
+    }
+    if elegido.is_some() {
+        ui.close();
+    }
+    elegido
+}
+
+/// Un botón de solo texto, como [`boton_texto`], que al pulsarlo abre un menú (con
+/// submenús, como los de egui).
+fn menu_de_texto<R>(
+    ui: &mut egui::Ui,
+    c: Colores,
+    texto: &str,
+    contenido: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    use egui::containers::menu::MenuConfig;
+    let respuesta = ui.add(boton_texto(c, texto));
+    let config = MenuConfig::find(ui);
+    egui::Popup::menu(&respuesta)
+        .close_behavior(config.close_behavior)
+        .style(config.style.clone())
+        .info(
+            egui::UiStackInfo::new(egui::UiKind::Menu)
+                .with_tag_value(MenuConfig::MENU_CONFIG_TAG, config),
+        )
+        .show(contenido)
+        .map(|r| r.inner)
 }

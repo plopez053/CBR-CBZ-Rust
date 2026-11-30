@@ -1,0 +1,18 @@
+[package]
+name = "comic-jxl"
+version.workspace = true
+edition.workspace = true
+# Una sola copia de libjxl en el programa.
+links = "comic_jxl"
+
+[dependencies]
+
+[build-dependencies]
+cc = "1.2"
+cmake = "0.1.58"
+# Solo por su copia del código fuente de libjxl (licencia BSD): se compila aquí con
+# cmake. Su propio `build()` no se usa porque en Windows exige Clang.
+jpegxl-src = "0.12.0"
+
+[dev-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
