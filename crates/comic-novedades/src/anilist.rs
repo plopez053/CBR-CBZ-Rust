@@ -46,6 +46,7 @@ pub struct Obra {
     pub ficha: Ficha,
 }
 
+/// Cliente de la API GraphQL de AniList (manga, sin cuenta).
 pub struct AniList {
     cliente: Cliente,
 }
@@ -226,6 +227,7 @@ struct NombrePersona {
 }
 
 impl AniList {
+    /// Usa `cliente`, que reparte el límite de peticiones entre todos los usos de AniList.
     pub fn nuevo(cliente: Cliente) -> AniList {
         AniList { cliente }
     }
@@ -486,7 +488,7 @@ fn obra_de(medio: Medio) -> Obra {
     if publicacion != Publicacion::Desconocida {
         detalle.push(publicacion.nombre().to_lowercase());
     }
-    detalle.extend(medio.volumes.map(|t| plural(t, "tomo", "tomos")));
+    detalle.extend(medio.volumes.map(|t| con_cantidad(t, "tomo", "tomos")));
 
     let portada = medio.portada.as_ref().and_then(|p| p.large.clone());
     let ficha = Ficha {
@@ -590,8 +592,12 @@ fn datos_de(medio: &Medio, publicacion: Publicacion) -> Vec<(String, String)> {
     if publicacion != Publicacion::Desconocida {
         publicado.push(publicacion.nombre().to_string());
     }
-    publicado.extend(medio.volumes.map(|t| plural(t, "tomo", "tomos")));
-    publicado.extend(medio.chapters.map(|c| plural(c, "capítulo", "capítulos")));
+    publicado.extend(medio.volumes.map(|t| con_cantidad(t, "tomo", "tomos")));
+    publicado.extend(
+        medio
+            .chapters
+            .map(|c| con_cantidad(c, "capítulo", "capítulos")),
+    );
     if !publicado.is_empty() {
         datos.push(("Publicación".to_string(), publicado.join(", ")));
     }
@@ -620,7 +626,8 @@ fn formato(formato: Option<&str>, pais: Option<&str>) -> &'static str {
     }
 }
 
-pub(crate) fn plural(n: u32, singular: &str, plural: &str) -> String {
+/// `n` seguido de `singular` o `plural` según toque: `1 tomo`, `3 tomos`.
+pub(crate) fn con_cantidad(n: u32, singular: &str, plural: &str) -> String {
     format!("{n} {}", if n == 1 { singular } else { plural })
 }
 

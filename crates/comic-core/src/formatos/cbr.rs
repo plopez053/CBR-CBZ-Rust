@@ -18,6 +18,8 @@ use crate::Contenedor;
 #[link(name = "advapi32")]
 extern "system" {}
 
+/// Un RAR con las páginas dentro. Un RAR sólido solo se lee hacia delante, así que se guarda
+/// un cursor y solo se vuelve a abrir al ir hacia atrás.
 pub struct Cbr {
     ruta: PathBuf,
     /// Posición de cada archivo dentro del rar, para saber si queda por delante del cursor.
@@ -36,6 +38,7 @@ struct Cursor {
 // comparte) y la librería no lo ata al hilo que lo creó, así que moverlo es seguro.
 unsafe impl Send for Cursor {}
 
+/// Abre el RAR y devuelve los nombres de sus archivos.
 pub fn abrir(ruta: &Path) -> Result<(Cbr, Vec<String>), String> {
     // Listar solo lee las cabeceras: no descomprime nada, ni en los sólidos.
     let lista = Archive::new(ruta)

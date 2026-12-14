@@ -7,13 +7,14 @@ use crate::controles::{nombre_de_tecla, Accion, Controles};
 use crate::estilo::{self, Colores};
 use crate::preferencias::{Animacion, Preferencias};
 use crate::vista_biblioteca::{
-    area_de_desplazamiento, boton_subrayado, boton_texto, panel, MARGEN,
+    area_de_desplazamiento, boton_subrayado, boton_texto, panel, seccion, MARGEN,
 };
 use crate::vista_novedades::pildora;
 
 /// Alto de cada fila de los paneles.
 const ALTO_FILA: f32 = 36.0;
 
+/// La página de Ajustes: lectura (clics, animación) y reasignar teclas.
 #[derive(Default)]
 pub struct VistaAjustes {
     /// La acción cuya tecla se está cambiando: la próxima tecla que se pulse será la suya.
@@ -60,14 +61,14 @@ impl VistaAjustes {
                     ui.label(estilo::titulo("Ajustes", 24.0, c.texto));
                     ui.add_space(22.0);
 
-                    seccion(ui, c, "Lectura");
+                    seccion(ui, c, "Lectura", 8.0);
                     panel(c).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         self.lectura(ui, c, preferencias);
                     });
                     ui.add_space(26.0);
 
-                    seccion(ui, c, "Teclas");
+                    seccion(ui, c, "Teclas", 8.0);
                     panel(c).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         tecla_pulsada = self.teclas(ui, c, &mut preferencias.controles);
@@ -153,15 +154,6 @@ impl VistaAjustes {
         }
         pulsada
     }
-}
-
-fn seccion(ui: &mut egui::Ui, c: Colores, texto: &str) {
-    ui.label(
-        egui::RichText::new(texto)
-            .font(estilo::negrita(16.0))
-            .color(c.texto),
-    );
-    ui.add_space(8.0);
 }
 
 /// Una fila de un panel: el nombre a la izquierda y el control a la derecha.

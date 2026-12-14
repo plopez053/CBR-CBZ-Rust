@@ -11,10 +11,12 @@ use sevenz_rust2::{ArchiveReader, Password};
 
 use crate::Contenedor;
 
+/// Un 7z con las páginas dentro.
 pub struct Cb7 {
     lector: ArchiveReader<File>,
 }
 
+/// Abre el 7z y devuelve los nombres de sus archivos.
 pub fn abrir(ruta: &Path) -> Result<(Cb7, Vec<String>), String> {
     let mut lector = ArchiveReader::open(ruta, Password::empty()).map_err(|e| e.to_string())?;
     // Ya hay un hilo por página en el precargador: más hilos aquí solo se pisarían.

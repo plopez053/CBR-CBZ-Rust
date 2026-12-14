@@ -9,6 +9,7 @@ use crate::fecha::leer_instante;
 /// Largo máximo del resumen de una noticia, en caracteres.
 const LARGO_RESUMEN: usize = 320;
 
+/// Una entrada de un RSS o Atom.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Noticia {
     pub titulo: String,
@@ -56,6 +57,7 @@ enum Campo {
     TituloDelCanal,
 }
 
+/// Lee un RSS 2.0 o Atom y saca el título del canal y sus noticias.
 pub fn leer(xml: &str) -> Result<Canal, String> {
     let mut lector = Reader::from_str(xml.trim_start_matches('\u{feff}'));
     let mut canal = Canal::default();
@@ -387,6 +389,7 @@ pub fn texto_plano(html: &str) -> String {
     texto.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Cambia las entidades de HTML (`&amp;`, `&#233;`...) por sus caracteres.
 pub(crate) fn entidades(texto: &str) -> String {
     let mut resultado = String::with_capacity(texto.len());
     let mut resto = texto;

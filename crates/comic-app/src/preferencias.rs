@@ -20,6 +20,7 @@ pub enum Animacion {
 impl Animacion {
     pub const TODAS: [Animacion; 3] = [Animacion::Hoja, Animacion::Deslizar, Animacion::Ninguna];
 
+    /// Cómo se llama la animación en Ajustes.
     pub fn nombre(self) -> &'static str {
         match self {
             Animacion::Hoja => "Pasar hoja",
@@ -41,6 +42,7 @@ impl Animacion {
     }
 }
 
+/// Lo que el usuario ha elegido en la app y se recuerda entre sesiones (`preferencias.txt`).
 pub struct Preferencias {
     pub animacion: Animacion,
     pub filtro: Filtro,
@@ -95,6 +97,7 @@ impl Preferencias {
         preferencias
     }
 
+    /// Escribe las preferencias en su archivo; si no se puede, lo cuenta por consola.
     pub fn guardar(&self) {
         let filtro = &self.filtro;
         let texto = format!(

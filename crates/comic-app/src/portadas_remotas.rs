@@ -5,11 +5,11 @@
 //! disco encogidas, y luego se encogen con Lanczos3 al tamaño exacto en píxeles del
 //! hueco para dibujarlas 1:1. Solo se piden las que se ven.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -17,15 +17,14 @@ use comic_imagen::{Encogedor, Imagen};
 use comic_novedades::Cliente;
 use eframe::egui::{self, Rect, Stroke, StrokeKind};
 
+use crate::cola::Cola;
 use crate::estilo::{self, Colores};
-use crate::precarga::{tamano_textura, Tamano};
+use crate::miniaturas::{guardar_jpeg, CAJA_EN_DISCO};
+use crate::precarga::{color_image, tamano_textura, Tamano};
 
 /// Hilos de descarga. Las imágenes salen de los servidores de imágenes de cada web, no
 /// de sus API, y seis a la vez es lo que abre un navegador con cada servidor.
 const HILOS: usize = 6;
-/// Tamaño de las portadas guardadas en disco, y su calidad (como las miniaturas).
-const CAJA_EN_DISCO: Tamano = [480, 720];
-const CALIDAD_JPEG: u8 = 92;
 /// Las portadas que llevan este tiempo sin usarse se borran del disco al arrancar: las
 /// de las novedades de cada semana dejan de hacer falta enseguida.
 const CADUCIDAD: Duration = Duration::from_secs(30 * 86_400);
@@ -66,19 +65,16 @@ enum Respuesta {
     },
 }
 
-struct Cola {
-    peticiones: VecDeque<Peticion>,
-    en_curso: HashSet<Clave>,
-    cerrada: bool,
-}
+type ColaDePortadas = Cola<Peticion, Clave>;
 
 struct Textura {
     textura: egui::TextureHandle,
     usada: u64,
 }
 
+/// Las portadas y fotos de internet: sus hilos de descarga, la cola y las texturas en la GPU.
 pub struct PortadasRemotas {
-    cola: Arc<(Mutex<Cola>, Condvar)>,
+    cola: Arc<ColaDePortadas>,
     resultados: Receiver<Respuesta>,
     texturas: HashMap<Clave, Textura>,
     /// Las que no se pudieron descargar: no se vuelven a pedir en esta sesión.
@@ -90,6 +86,8 @@ pub struct PortadasRemotas {
 }
 
 impl PortadasRemotas {
+    /// Arranca los hilos de descarga. Guarda las imágenes en `carpeta` y borra de ella las
+    /// que llevan mucho sin usarse.
     pub fn nuevo(carpeta: PathBuf, ctx: egui::Context) -> PortadasRemotas {
         if let Err(e) = fs::create_dir_all(&carpeta) {
             eprintln!("[portadas] No se pudo crear {}: {e}", carpeta.display());
@@ -97,14 +95,7 @@ impl PortadasRemotas {
         let limpiar = carpeta.clone();
         thread::spawn(move || borrar_caducadas(&limpiar));
 
-        let cola = Arc::new((
-            Mutex::new(Cola {
-                peticiones: VecDeque::new(),
-                en_curso: HashSet::new(),
-                cerrada: false,
-            }),
-            Condvar::new(),
-        ));
+        let cola = Arc::new(Cola::nueva(Peticion::clave));
         let (enviar, resultados) = mpsc::channel();
         let cliente = Cliente::nuevo();
         for _ in 0..HILOS {
@@ -261,15 +252,7 @@ impl PortadasRemotas {
         self.fotograma += 1;
         let pedidas = std::mem::take(&mut self.pedidas);
         if pedidas != self.enviadas {
-            let (cola, aviso) = &*self.cola;
-            let mut cola = cola.lock().unwrap();
-            let en_curso = &cola.en_curso;
-            cola.peticiones = pedidas
-                .iter()
-                .filter(|p| !en_curso.contains(&p.clave()))
-                .cloned()
-                .collect();
-            aviso.notify_all();
+            self.cola.sustituir(pedidas.iter().cloned());
             self.enviadas = pedidas;
         }
 
@@ -308,14 +291,12 @@ impl PortadasRemotas {
 
 impl Drop for PortadasRemotas {
     fn drop(&mut self) {
-        let (cola, aviso) = &*self.cola;
-        cola.lock().unwrap().cerrada = true;
-        aviso.notify_all();
+        self.cola.cerrar();
     }
 }
 
 struct Trabajador {
-    cola: Arc<(Mutex<Cola>, Condvar)>,
+    cola: Arc<ColaDePortadas>,
     resultados: Sender<Respuesta>,
     carpeta: PathBuf,
     cliente: Cliente,
@@ -325,22 +306,7 @@ struct Trabajador {
 impl Trabajador {
     fn trabajar(self) {
         let mut encogedor = Encogedor::default();
-        loop {
-            let peticion = {
-                let (cola, aviso) = &*self.cola;
-                let mut cola = cola.lock().unwrap();
-                loop {
-                    if cola.cerrada {
-                        return;
-                    }
-                    if let Some(peticion) = cola.peticiones.pop_front() {
-                        cola.en_curso.insert(peticion.clave());
-                        break peticion;
-                    }
-                    cola = aviso.wait(cola).unwrap();
-                }
-            };
-
+        while let Some(peticion) = self.cola.tomar() {
             let respuesta = match self.preparar(&peticion, &mut encogedor) {
                 Ok(imagen) => Respuesta::Lista {
                     clave: peticion.clave(),
@@ -354,8 +320,7 @@ impl Trabajador {
                 }
             };
             let enviada = self.resultados.send(respuesta).is_ok();
-            let (cola, _) = &*self.cola;
-            cola.lock().unwrap().en_curso.remove(&peticion.clave());
+            self.cola.terminar(&peticion);
             if !enviada {
                 return;
             }
@@ -400,7 +365,7 @@ impl Trabajador {
                 })?;
                 let [ancho, alto] = tamano_textura([original.ancho, original.alto], CAJA_EN_DISCO);
                 let imagen = encogedor.encoger(original, ancho, alto)?;
-                guardar(&archivo, &imagen);
+                guardar_jpeg(&archivo, &imagen, "portadas");
                 imagen
             }
         };
@@ -409,11 +374,7 @@ impl Trabajador {
             Encaje::Entera => tamano_textura([grande.ancho, grande.alto], peticion.caja),
             Encaje::Rellenar => tamano_relleno([grande.ancho, grande.alto], peticion.caja),
         };
-        let imagen = encogedor.encoger(grande, ancho, alto)?;
-        Ok(egui::ColorImage::from_rgba_unmultiplied(
-            [ancho as usize, alto as usize],
-            &imagen.rgba,
-        ))
+        Ok(color_image(&encogedor.encoger(grande, ancho, alto)?))
     }
 }
 
@@ -443,17 +404,6 @@ fn huella_de_url(url: &str) -> u64 {
     url.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     })
-}
-
-fn guardar(archivo: &Path, imagen: &Imagen) {
-    let temporal = archivo.with_extension("tmp");
-    let resultado = comic_imagen::codificar_jpeg(imagen, CALIDAD_JPEG)
-        .and_then(|bytes| fs::write(&temporal, bytes).map_err(|e| e.to_string()))
-        .and_then(|()| fs::rename(&temporal, archivo).map_err(|e| e.to_string()));
-    if let Err(e) = resultado {
-        eprintln!("[portadas] No se pudo guardar {}: {e}", archivo.display());
-        let _ = fs::remove_file(&temporal);
-    }
 }
 
 fn borrar_caducadas(carpeta: &Path) {

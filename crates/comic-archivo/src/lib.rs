@@ -34,11 +34,10 @@ mod progresivo;
 mod vector;
 
 use jpeg::{Componente, Jpeg, ZIGZAG};
-use progresivo::Progresivo;
 use modelo::{
-    ctx, Codificador, Descodificador, Predictor, Ranura, APM1, APM2, N_CTX, SEL1, SEL2, SEL3,
-    SEL4,
+    ctx, Codificador, Descodificador, Predictor, Ranura, APM1, APM2, N_CTX, SEL1, SEL2, SEL3, SEL4,
 };
+use progresivo::Progresivo;
 
 /// Firma del formato: los 4 primeros bytes de cada página. El número es la versión; las
 /// anteriores ya no existen ni se leen.
@@ -74,7 +73,9 @@ pub fn comprimir(paginas: &[&[u8]]) -> (Vec<u8>, Informe) {
     }
     #[cfg(feature = "medir")]
     {
-        let nombres = ["cabecera", "-", "n-ceros", "ac-cero", "ac-exp", "ac-signo", "ac-mant", "dc"];
+        let nombres = [
+            "cabecera", "-", "n-ceros", "ac-cero", "ac-exp", "ac-signo", "ac-mant", "dc",
+        ];
         let total: f64 = maquina.medidas.iter().flatten().sum();
         eprintln!("[medir] total {:.0} bytes", total / 8.0);
         for (c, fila) in maquina.medidas.iter().enumerate() {
@@ -85,7 +86,13 @@ pub fn comprimir(paginas: &[&[u8]]) -> (Vec<u8>, Informe) {
                 .iter()
                 .zip(fila)
                 .zip(&maquina.cuentas[c])
-                .map(|((n, b), k)| format!("{n} {:.1}% ({:.3} b/dec)", b * 100.0 / total, b / (*k as f64).max(1.0)))
+                .map(|((n, b), k)| {
+                    format!(
+                        "{n} {:.1}% ({:.3} b/dec)",
+                        b * 100.0 / total,
+                        b / (*k as f64).max(1.0)
+                    )
+                })
                 .collect();
             eprintln!("[medir] canal {c}: {}", linea.join("  "));
         }
@@ -262,7 +269,13 @@ impl<'a> Maquina<'a> {
     }
 
     /// Un bit suelto: un valor de una sola decisión.
-    fn bit_suelto(&mut self, bases: &[u64; N_CTX], sel: [usize; 2], apm: [usize; 2], b: bool) -> bool {
+    fn bit_suelto(
+        &mut self,
+        bases: &[u64; N_CTX],
+        sel: [usize; 2],
+        apm: [usize; 2],
+        b: bool,
+    ) -> bool {
         self.pred.valor_nuevo(bases);
         self.bit(Ranura { k: 0, s: 0 }, sel, apm, b)
     }
@@ -522,7 +535,9 @@ impl<'a> Maquina<'a> {
         let (suma, cuantos) = [v.arr, v.izq, v.ai, v.ad]
             .iter()
             .flatten()
-            .fold((0u64, 0u64), |(s, c), &b| (s + plano.est[b].nz as u64, c + 1));
+            .fold((0u64, 0u64), |(s, c), &b| {
+                (s + plano.est[b].nz as u64, c + 1)
+            });
         let media4 = suma.checked_div(cuantos).unwrap_or(99);
         let bases = rellenar(&[
             ctx(&[20, ci, na, nl]),
@@ -618,10 +633,19 @@ impl<'a> Maquina<'a> {
             + signo(suma4) as usize * 2
             + (borde != 0) as usize;
         self.sel3 =
-            (q(aa + al) as usize * 9 + q(pc.abs() + pf.abs() + pfd.abs() + pcb.abs()) as usize) * 8 + qr.min(7) as usize;
+            (q(aa + al) as usize * 9 + q(pc.abs() + pf.abs() + pfd.abs() + pcb.abs()) as usize) * 8
+                + qr.min(7) as usize;
         let bases = rellenar(&[
             ctx(&[1, ci, ku, quedan as u64]),
-            ctx(&[156, ci, ku, signo(va), signo(vl), signo(pc + pcb), signo(pf + pfd)]),
+            ctx(&[
+                156,
+                ci,
+                ku,
+                signo(va),
+                signo(vl),
+                signo(pc + pcb),
+                signo(pf + pfd),
+            ]),
             ctx(&[4, ci, ku, q(p1), q(p2), qr]),
             ctx(&[5, ci, ku, q(sf), q(sc)]),
             ctx(&[6, ci, ku, pfd.clamp(-6, 6) as u64, pcb.clamp(-6, 6) as u64]),
@@ -797,20 +821,54 @@ const RANURAS: [Ranura; 276] = {
         20 + e * 16 + i
     }
     let orden: [usize; 32] = [
-        0, 1, 16, 2, mant(2, 0), 3, mant(3, 1), mant(3, 0),
-        4, mant(4, 2), mant(4, 1), mant(4, 0), 5, mant(5, 3), mant(5, 2), mant(5, 1),
-        mant(5, 0), 6, mant(6, 4), mant(6, 3), mant(6, 2), mant(6, 1), mant(6, 0), 7,
-        mant(7, 5), mant(7, 4), mant(7, 3), mant(7, 2), mant(7, 1), mant(7, 0), 8, 9,
+        0,
+        1,
+        16,
+        2,
+        mant(2, 0),
+        3,
+        mant(3, 1),
+        mant(3, 0),
+        4,
+        mant(4, 2),
+        mant(4, 1),
+        mant(4, 0),
+        5,
+        mant(5, 3),
+        mant(5, 2),
+        mant(5, 1),
+        mant(5, 0),
+        6,
+        mant(6, 4),
+        mant(6, 3),
+        mant(6, 2),
+        mant(6, 1),
+        mant(6, 0),
+        7,
+        mant(7, 5),
+        mant(7, 4),
+        mant(7, 3),
+        mant(7, 2),
+        mant(7, 1),
+        mant(7, 0),
+        8,
+        9,
     ];
     let mut t = [Ranura { k: 0, s: 0 }; 276];
     let mut n = 0;
     while n < 276 {
-        t[n] = Ranura { k: 100 + n as u32, s: 0 };
+        t[n] = Ranura {
+            k: 100 + n as u32,
+            s: 0,
+        };
         n += 1;
     }
     let mut j = 0;
     while j < 32 {
-        t[orden[j]] = Ranura { k: (j / 8) as u32, s: j % 8 };
+        t[orden[j]] = Ranura {
+            k: (j / 8) as u32,
+            s: j % 8,
+        };
         j += 1;
     }
     t
@@ -887,14 +945,14 @@ static CERO: [i16; 64] = [0; 64];
 /// Las tablas de cuantización de ejemplo de la norma JPEG (luminancia y color), en
 /// orden natural (fila * 8 + columna).
 const TABLA_LUMA: [i32; 64] = [
-    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69,
-    56, 14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81,
-    104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
+    16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55, 14, 13, 16, 24, 40, 57, 69, 56,
+    14, 17, 22, 29, 51, 87, 80, 62, 18, 22, 37, 56, 68, 109, 103, 77, 24, 35, 55, 64, 81, 104, 113,
+    92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
 ];
 const TABLA_COLOR: [i32; 64] = [
-    17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99,
-    99, 47, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
-    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+    17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99, 24, 26, 56, 99, 99, 99, 99, 99,
+    47, 66, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99,
 ];
 
 /// Cuántos bits quitar a los valores de los contextos de cada coeficiente para que una
@@ -997,7 +1055,13 @@ fn pred_parcial_fila(l: &[i16; 64], b: &[i16; 64], cuant: &[i32; 64], f: usize, 
 
 /// Como `pred_parcial_fila`, pero enlazando con el bloque de la derecha `r` (del que solo
 /// se conocen sus frecuencias bajas).
-fn pred_parcial_fila_der(r: &[i16; 64], b: &[i16; 64], cuant: &[i32; 64], f: usize, c: usize) -> i32 {
+fn pred_parcial_fila_der(
+    r: &[i16; 64],
+    b: &[i16; 64],
+    cuant: &[i32; 64],
+    f: usize,
+    c: usize,
+) -> i32 {
     let mut num = 0i64;
     for g in 0..8 {
         let k = zz(f, g);
@@ -1009,11 +1073,21 @@ fn pred_parcial_fila_der(r: &[i16; 64], b: &[i16; 64], cuant: &[i32; 64], f: usi
     }
     let d = W[c] * cuant[zz(f, c)] as i64;
     let p = dividir(num, d);
-    if c % 2 == 1 { -p } else { p }
+    if c % 2 == 1 {
+        -p
+    } else {
+        p
+    }
 }
 
 /// Lo mismo con la columna `c` y el bloque de abajo `a`.
-fn pred_parcial_columna_abajo(a: &[i16; 64], b: &[i16; 64], cuant: &[i32; 64], f: usize, c: usize) -> i32 {
+fn pred_parcial_columna_abajo(
+    a: &[i16; 64],
+    b: &[i16; 64],
+    cuant: &[i32; 64],
+    f: usize,
+    c: usize,
+) -> i32 {
     let mut num = 0i64;
     for g in 0..8 {
         let k = zz(g, c);
@@ -1025,7 +1099,11 @@ fn pred_parcial_columna_abajo(a: &[i16; 64], b: &[i16; 64], cuant: &[i32; 64], f
     }
     let d = W[f] * cuant[zz(f, c)] as i64;
     let p = dividir(num, d);
-    if f % 2 == 1 { -p } else { p }
+    if f % 2 == 1 {
+        -p
+    } else {
+        p
+    }
 }
 
 #[cfg(test)]

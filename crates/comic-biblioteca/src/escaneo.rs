@@ -394,6 +394,7 @@ fn es_caratula(nombre: &str) -> bool {
     CARATULAS.contains(&nombre.as_str())
 }
 
+/// Si el nombre tiene la extensión de un archivo de cómic (cbz, cbr, cb7, cbt).
 pub(crate) fn es_archivo_de_comic(nombre: &str) -> bool {
     let extension = Path::new(nombre)
         .extension()

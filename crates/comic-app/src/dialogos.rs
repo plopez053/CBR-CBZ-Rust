@@ -11,6 +11,7 @@ const EXTENSIONES: [&str; 16] = [
     "RAR", "7Z", "TAR",
 ];
 
+/// Qué se está pidiendo en un selector de archivos o carpetas del sistema.
 #[derive(Clone, Copy)]
 pub enum Dialogo {
     /// Una carpeta para añadir a la biblioteca.

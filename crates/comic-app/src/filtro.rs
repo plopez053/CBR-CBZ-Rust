@@ -13,6 +13,7 @@ pub const TEMPERATURA_MIN: f32 = 2000.0;
 /// Lo más oscuro que se deja elegir: por debajo la página ya casi no se lee.
 pub const BRILLO_MIN: f32 = 0.3;
 
+/// El filtro de luz cálida de la lectura: tiñe y atenúa la página en la GPU.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Filtro {
     pub activo: bool,

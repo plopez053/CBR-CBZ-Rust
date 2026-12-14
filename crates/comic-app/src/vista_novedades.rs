@@ -24,7 +24,7 @@ use crate::navegador::abrir_web;
 use crate::portadas_remotas::PortadasRemotas;
 use crate::vista_biblioteca::{
     area_de_desplazamiento, boton_subrayado, boton_texto, etiqueta_sobre_portada, panel, plural,
-    texto_ajustado, MARGEN,
+    seccion, texto_ajustado, ventana_de_error, MARGEN,
 };
 
 /// Una pestaña se pone al día al entrar en ella, salvo que se haya hecho hace menos de
@@ -196,6 +196,7 @@ struct Busqueda {
     buscada: bool,
 }
 
+/// La página de Novedades con sus pestañas, y lo que hace falta para ponerlas al día solas.
 pub struct VistaNovedades {
     ruta_db: PathBuf,
     ruta_ajustes: PathBuf,
@@ -231,6 +232,7 @@ pub struct VistaNovedades {
 }
 
 impl VistaNovedades {
+    /// Carga lo guardado (ajustes, informe y favoritos) y deja las pestañas por comprobar.
     pub fn nueva(
         ctx: &egui::Context,
         biblioteca: &Biblioteca,
@@ -518,7 +520,7 @@ impl VistaNovedades {
         self.ventana_ajustes(&ctx, c);
         self.ventana_busqueda(&ctx, c, biblioteca, &mut acciones);
         self.ventana_ficha(&ctx, c, &mut acciones);
-        self.ventana_error(&ctx);
+        ventana_de_error(&ctx, &mut self.error);
         self.portadas.fin_de_fotograma(&ctx);
         if self.pestana != pestana_antes {
             self.poner_al_dia_pestana(&ctx);
@@ -760,7 +762,7 @@ impl VistaNovedades {
         let sin: Vec<&&EstadoSerie> = estados.iter().filter(|s| !s.hay_novedades()).collect();
 
         if !con.is_empty() {
-            seccion(ui, c, &format!("Con novedades ({})", con.len()));
+            seccion(ui, c, &format!("Con novedades ({})", con.len()), 6.0);
             for estado in con {
                 fila_de_serie(ui, c, portadas, estado, acciones);
                 ui.add_space(8.0);
@@ -768,7 +770,7 @@ impl VistaNovedades {
             ui.add_space(14.0);
         }
         if !sin.is_empty() {
-            seccion(ui, c, &format!("Al día ({})", sin.len()));
+            seccion(ui, c, &format!("Al día ({})", sin.len()), 6.0);
             for estado in sin {
                 fila_de_serie(ui, c, portadas, estado, acciones);
                 ui.add_space(8.0);
@@ -791,6 +793,7 @@ impl VistaNovedades {
                 ui,
                 c,
                 &format!("Sin identificar ({})", sin_identificar.len()),
+                6.0,
             );
             for serie in sin_identificar {
                 fila_simple(ui, c, serie, "Buscar…", acciones, |s| Accion::Buscar {
@@ -1405,28 +1408,6 @@ impl VistaNovedades {
             self.ficha = None;
         }
     }
-
-    fn ventana_error(&mut self, ctx: &egui::Context) {
-        let Some(error) = &self.error else {
-            return;
-        };
-        let c = estilo::colores(ctx);
-        let mut cerrar = false;
-        egui::Window::new("Algo ha fallado")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .show(ctx, |ui| {
-                ui.label(error);
-                ui.add_space(8.0);
-                if ui.add(boton_texto(c, "Aceptar")).clicked() {
-                    cerrar = true;
-                }
-            });
-        if cerrar {
-            self.error = None;
-        }
-    }
 }
 
 /// Una pestaña: el nombre, su contador y, si está elegida, una franja de acento debajo.
@@ -1480,15 +1461,6 @@ fn pestana_de(
         pintor.rect_filled(franja, 1.0, c.texto);
     }
     rect
-}
-
-fn seccion(ui: &mut egui::Ui, c: Colores, texto: &str) {
-    ui.label(
-        egui::RichText::new(texto)
-            .font(estilo::negrita(16.0))
-            .color(c.texto),
-    );
-    ui.add_space(6.0);
 }
 
 /// Una opción de un grupo que se elige de una en una: la elegida, en una píldora un

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::anilist::plural;
+use crate::anilist::con_cantidad;
 use crate::fecha::Fecha;
 use crate::ficha::{
     estado_de_serie, genero, texto_con_parrafos, tipo_de_serie, Ficha, PAPELES_METRON,
@@ -21,6 +21,7 @@ static LIMITADOR: Limitador = Limitador::nuevo(Duration::from_millis(3100));
 /// muchas novedades), para no gastar el límite diario en una sola consulta.
 const MAX_PAGINAS: usize = 30;
 
+/// Cliente de la API de Metron (cómic americano, con cuenta gratuita).
 pub struct Metron {
     cliente: Cliente,
     autorizacion: String,
@@ -127,6 +128,7 @@ struct SerieDetalle {
 }
 
 impl Metron {
+    /// Usa `cliente` con las credenciales de `cuenta`.
     pub fn nuevo(cliente: Cliente, cuenta: &Cuenta) -> Metron {
         Metron {
             cliente,
@@ -216,7 +218,11 @@ fn candidato_de(serie: SerieMetron) -> Candidato {
     });
     let mut detalle = Vec::new();
     detalle.extend(serie.year_began.map(|a| a.to_string()));
-    detalle.extend(serie.issue_count.map(|n| plural(n, "número", "números")));
+    detalle.extend(
+        serie
+            .issue_count
+            .map(|n| con_cantidad(n, "número", "números")),
+    );
     detalle.extend(editorial);
 
     let base = sin_anio(&serie.series).to_string();
@@ -376,11 +382,12 @@ fn ficha_de_serie(serie: SerieDetalle) -> Ficha {
     datos.extend(editorial.map(|e| ("Editorial".to_string(), e)));
     datos.extend(anios.map(|a| ("Años".to_string(), a)));
     datos.extend(estado.map(|e| ("Estado".to_string(), e)));
-    datos.extend(
-        serie
-            .issue_count
-            .map(|n| ("Publicados".to_string(), plural(n, "número", "números"))),
-    );
+    datos.extend(serie.issue_count.map(|n| {
+        (
+            "Publicados".to_string(),
+            con_cantidad(n, "número", "números"),
+        )
+    }));
 
     Ficha {
         fuente: Fuente::Metron,

@@ -26,6 +26,7 @@ pub use serie::clave_de_serie;
 
 use serie::nombre_de_grupo;
 
+/// La base de datos de la biblioteca (SQLite): carpetas vigiladas, cómics, series y progreso.
 pub struct Biblioteca {
     db: Connection,
 }
@@ -79,10 +80,12 @@ pub struct Ficha {
 }
 
 impl Ficha {
+    /// El nombre de su serie, o vacío si no se sabe.
     pub fn serie(&self) -> &str {
         self.metadatos.serie.as_deref().unwrap_or_default()
     }
 
+    /// De dónde sacar su portada: el cómic y la página que la tiene.
     pub fn portada(&self) -> Portada {
         Portada {
             ruta: self.ruta.clone(),
@@ -1153,6 +1156,7 @@ impl Biblioteca {
         Ok(())
     }
 
+    /// El cómic con ese `id`, si existe.
     pub fn ficha(&self, id: i64) -> Result<Option<Ficha>, String> {
         self.db
             .query_row(&format!("{SELECCION} WHERE c.id = ?1"), [id], ficha_de)
@@ -1253,6 +1257,7 @@ impl Biblioteca {
         Ok(comics.len())
     }
 
+    /// Por dónde iba el cómic de huella `huella`, si lo había empezado.
     pub fn progreso(&self, huella: &str) -> Result<Option<Progreso>, String> {
         self.db
             .query_row(

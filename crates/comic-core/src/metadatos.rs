@@ -8,6 +8,8 @@ use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
 use regex::Regex;
 
+/// Lo que se sabe de un cómic: lo que dice su `ComicInfo.xml` o, si no, lo que se deduce del
+/// nombre del archivo.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Metadatos {
     pub serie: Option<String>,

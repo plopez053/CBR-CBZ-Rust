@@ -5,11 +5,10 @@
 //! pantalla. Después se leen de ahí y se encogen con Lanczos3 al tamaño exacto en
 //! píxeles de la tarjeta: así se dibujan 1:1, igual de nítidas que las páginas.
 
-use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 use std::thread;
 
 use comic_biblioteca::Portada;
@@ -17,11 +16,12 @@ use comic_core::Comic;
 use comic_imagen::{Encogedor, Imagen};
 use eframe::egui;
 
-use crate::precarga::{tamano_textura, Tamano};
+use crate::cola::Cola;
+use crate::precarga::{encoger_para_caja, tamano_textura, Tamano};
 
 /// Tamaño máximo de las miniaturas guardadas en disco. Una tarjeta de 150x225 puntos
 /// en una pantalla con escala 3 pide 450x675: con esto sobra.
-const CAJA_EN_DISCO: Tamano = [480, 720];
+pub const CAJA_EN_DISCO: Tamano = [480, 720];
 /// Calidad del JPEG en disco. Por debajo de 90 se empiezan a ver artefactos en las letras.
 const CALIDAD_JPEG: u8 = 92;
 
@@ -32,6 +32,7 @@ pub struct Peticion {
     pub caja: Tamano,
 }
 
+/// Lo que devuelve un hilo de miniaturas por cada petición.
 pub enum Respuesta {
     Lista {
         huella: String,
@@ -42,18 +43,16 @@ pub enum Respuesta {
     Error { huella: String },
 }
 
-/// Lo que falta por hacer. La interfaz la sustituye entera en cada fotograma por lo
-/// que se ve en ese momento, así lo que queda fuera de la pantalla al desplazarse
-/// rápido no hace esperar a lo que sí se ve.
-struct Cola {
-    peticiones: VecDeque<Peticion>,
-    /// Las que algún hilo está haciendo ya: no se vuelven a poner en la cola.
-    en_curso: HashSet<(String, Tamano)>,
-    cerrada: bool,
+/// Lo que falta por hacer, con la huella y la caja como clave de cada petición.
+type ColaDeMiniaturas = Cola<Peticion, (String, Tamano)>;
+
+fn clave(peticion: &Peticion) -> (String, Tamano) {
+    (peticion.portada.huella.clone(), peticion.caja)
 }
 
+/// Los hilos que preparan las miniaturas de las portadas y la cola con la que se les pide.
 pub struct Miniaturas {
-    cola: Arc<(Mutex<Cola>, Condvar)>,
+    cola: Arc<ColaDeMiniaturas>,
     resultados: Receiver<Respuesta>,
 }
 
@@ -64,14 +63,7 @@ impl Miniaturas {
             eprintln!("[miniaturas] No se pudo crear {}: {e}", carpeta.display());
         }
 
-        let cola = Arc::new((
-            Mutex::new(Cola {
-                peticiones: VecDeque::new(),
-                en_curso: HashSet::new(),
-                cerrada: false,
-            }),
-            Condvar::new(),
-        ));
+        let cola = Arc::new(Cola::nueva(clave));
         let (enviar, resultados) = mpsc::channel();
 
         for _ in 0..hilos.max(1) {
@@ -89,14 +81,7 @@ impl Miniaturas {
 
     /// Sustituye lo que quedaba por hacer por estas peticiones, en este orden.
     pub fn pedir(&self, peticiones: Vec<Peticion>) {
-        let (cola, aviso) = &*self.cola;
-        let mut cola = cola.lock().unwrap();
-        let en_curso = &cola.en_curso;
-        cola.peticiones = peticiones
-            .into_iter()
-            .filter(|p| !en_curso.contains(&(p.portada.huella.clone(), p.caja)))
-            .collect();
-        aviso.notify_all();
+        self.cola.sustituir(peticiones);
     }
 
     /// Recoge las miniaturas que ya estén hechas, sin bloquear.
@@ -106,16 +91,13 @@ impl Miniaturas {
 }
 
 impl Drop for Miniaturas {
-    /// Despierta a los hilos para que vean que se ha cerrado y terminen.
     fn drop(&mut self) {
-        let (cola, aviso) = &*self.cola;
-        cola.lock().unwrap().cerrada = true;
-        aviso.notify_all();
+        self.cola.cerrar();
     }
 }
 
 struct Trabajador {
-    cola: Arc<(Mutex<Cola>, Condvar)>,
+    cola: Arc<ColaDeMiniaturas>,
     resultados: Sender<Respuesta>,
     carpeta: PathBuf,
     ctx: egui::Context,
@@ -125,23 +107,7 @@ impl Trabajador {
     fn trabajar(self) {
         let mut encogedor = Encogedor::default();
 
-        loop {
-            let peticion = {
-                let (cola, aviso) = &*self.cola;
-                let mut cola = cola.lock().unwrap();
-                loop {
-                    if cola.cerrada {
-                        return;
-                    }
-                    if let Some(peticion) = cola.peticiones.pop_front() {
-                        cola.en_curso
-                            .insert((peticion.portada.huella.clone(), peticion.caja));
-                        break peticion;
-                    }
-                    cola = aviso.wait(cola).unwrap();
-                }
-            };
-
+        while let Some(peticion) = self.cola.tomar() {
             let huella = peticion.portada.huella.clone();
             let respuesta = match self.preparar(&peticion, &mut encogedor) {
                 Ok(imagen) => Respuesta::Lista {
@@ -155,14 +121,8 @@ impl Trabajador {
                 }
             };
 
-            // Primero se envía y luego se quita de `en_curso`: así la interfaz nunca la
-            // ve como pendiente y sin hacer a la vez, y no la vuelve a pedir.
             let enviada = self.resultados.send(respuesta).is_ok();
-            let (cola, _) = &*self.cola;
-            cola.lock()
-                .unwrap()
-                .en_curso
-                .remove(&(peticion.portada.huella, peticion.caja));
+            self.cola.terminar(&peticion);
             if !enviada {
                 return;
             }
@@ -176,12 +136,7 @@ impl Trabajador {
         encogedor: &mut Encogedor,
     ) -> Result<egui::ColorImage, String> {
         let grande = portada_en_disco(&self.carpeta, &peticion.portada, encogedor)?;
-        let [ancho, alto] = tamano_textura([grande.ancho, grande.alto], peticion.caja);
-        let imagen = encogedor.encoger(grande, ancho, alto)?;
-        Ok(egui::ColorImage::from_rgba_unmultiplied(
-            [ancho as usize, alto as usize],
-            &imagen.rgba,
-        ))
+        encoger_para_caja(grande, peticion.caja, encogedor)
     }
 }
 
@@ -200,7 +155,7 @@ pub fn portada_en_disco(
         Some(imagen) => Ok(imagen),
         None => {
             let imagen = sacar_del_comic(portada, encogedor)?;
-            guardar(&archivo, &imagen);
+            guardar_jpeg(&archivo, &imagen, "miniaturas");
             Ok(imagen)
         }
     }
@@ -247,15 +202,16 @@ fn sacar_del_comic(portada: &Portada, encogedor: &mut Encogedor) -> Result<Image
     encogedor.encoger(original, ancho, alto)
 }
 
-/// Guarda la miniatura en disco. Se escribe primero en un archivo temporal y luego se
-/// renombra: si la app se cierra a medias, no queda un JPEG cortado que se tomaría por bueno.
-fn guardar(archivo: &Path, imagen: &Imagen) {
+/// Guarda la imagen en disco como JPEG. Se escribe primero en un archivo temporal y luego
+/// se renombra: si la app se cierra a medias, no queda un JPEG cortado que se tomaría por
+/// bueno. `etiqueta` es el prefijo de los mensajes de error.
+pub fn guardar_jpeg(archivo: &Path, imagen: &Imagen, etiqueta: &str) {
     let temporal = archivo.with_extension("tmp");
     let resultado = comic_imagen::codificar_jpeg(imagen, CALIDAD_JPEG)
         .and_then(|bytes| fs::write(&temporal, bytes).map_err(|e| e.to_string()))
         .and_then(|()| fs::rename(&temporal, archivo).map_err(|e| e.to_string()));
     if let Err(e) = resultado {
-        eprintln!("[miniaturas] No se pudo guardar {}: {e}", archivo.display());
+        eprintln!("[{etiqueta}] No se pudo guardar {}: {e}", archivo.display());
         let _ = fs::remove_file(&temporal);
     }
 }

@@ -5,6 +5,7 @@ use rusqlite::params;
 
 use crate::Biblioteca;
 
+/// Un manga o cómic de Novedades que el usuario ha guardado para buscarlo más adelante.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Favorito {
     /// Qué es y en qué catálogo, para volver a pedir su ficha (la pone quien lo guarda).
@@ -64,6 +65,7 @@ impl Biblioteca {
         Ok(())
     }
 
+    /// Quita el favorito con esa `clave`; si no estaba, no hace nada.
     pub fn quitar_favorito(&self, clave: &str) -> Result<(), String> {
         self.db
             .execute("DELETE FROM favoritos WHERE clave = ?1", [clave])

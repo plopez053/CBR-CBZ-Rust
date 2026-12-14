@@ -5,10 +5,12 @@ use std::path::{Path, PathBuf};
 
 use crate::Contenedor;
 
+/// Un "cómic" que es una carpeta de imágenes.
 pub struct Carpeta {
     raiz: PathBuf,
 }
 
+/// Abre la carpeta y devuelve los nombres de todos sus archivos, con la ruta desde la raíz.
 pub fn abrir(ruta: &Path) -> Result<(Carpeta, Vec<String>), String> {
     let mut nombres = Vec::new();
     recorrer(ruta, "", &mut nombres)?;

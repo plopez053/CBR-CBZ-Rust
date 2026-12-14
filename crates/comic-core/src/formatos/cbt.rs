@@ -8,12 +8,14 @@ use std::path::Path;
 
 use crate::Contenedor;
 
+/// Un tar con las páginas dentro.
 pub struct Cbt {
     archivo: File,
     /// Para cada nombre: dónde empiezan sus bytes dentro del tar y cuántos son.
     posiciones: HashMap<String, (u64, u64)>,
 }
 
+/// Abre el tar y devuelve los nombres de sus archivos.
 pub fn abrir(ruta: &Path) -> Result<(Cbt, Vec<String>), String> {
     let file = File::open(ruta).map_err(|e| e.to_string())?;
     let mut tar = tar::Archive::new(file);

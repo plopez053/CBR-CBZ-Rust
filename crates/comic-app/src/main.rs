@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod captura;
+mod cola;
 mod compresion;
 mod controles;
 mod dialogos;
@@ -79,7 +80,10 @@ impl Aplicacion {
             .map_or(TITULO.into(), |n| n.to_string_lossy());
         // Comprimido al máximo no se lee: cada página tardaría segundos en abrirse.
         if comic.compresion() == comic_core::Compresion::Archivo {
-            eprintln!("[ui] {} está comprimido al máximo: no se abre", ruta.display());
+            eprintln!(
+                "[ui] {} está comprimido al máximo: no se abre",
+                ruta.display()
+            );
             self.archivado = Some(titulo.into_owned());
             return;
         }
@@ -153,9 +157,7 @@ impl Aplicacion {
                 ui.add_space(4.0);
                 ui.add(egui::Label::new(estilo::titulo(&titulo, 18.0, c.texto)).wrap());
                 ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new("Restáuralo para leerlo.").color(c.texto_secundario),
-                );
+                ui.label(egui::RichText::new("Restáuralo para leerlo.").color(c.texto_secundario));
                 ui.add_space(16.0);
                 if ui.add(boton_subrayado(c, "Aceptar")).clicked() {
                     cerrar = true;

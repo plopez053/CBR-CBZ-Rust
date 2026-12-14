@@ -49,13 +49,22 @@ fn huella(trozos: &[Vec<u8>]) -> u64 {
 fn main() {
     let mut argumentos = std::env::args().skip(1);
     let carpeta = argumentos.next().expect("falta la carpeta");
-    let mut hilos = std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(1).max(1));
+    let mut hilos =
+        std::thread::available_parallelism().map_or(4, |n| n.get().saturating_sub(1).max(1));
     let mut vueltas = 3;
     while let Some(a) = argumentos.next() {
         match a.as_str() {
-            "--hilos" => hilos = argumentos.next().and_then(|v| v.parse().ok()).expect("--hilos N"),
+            "--hilos" => {
+                hilos = argumentos
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .expect("--hilos N")
+            }
             "--vueltas" => {
-                vueltas = argumentos.next().and_then(|v| v.parse().ok()).expect("--vueltas N")
+                vueltas = argumentos
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .expect("--vueltas N")
             }
             otro => panic!("opción desconocida: {otro}"),
         }
@@ -74,7 +83,10 @@ fn main() {
     let paginas: Vec<Vec<u8>> = rutas.iter().map(|r| std::fs::read(r).unwrap()).collect();
     let total: usize = paginas.iter().map(|p| p.len()).sum();
     let n = paginas.len();
-    println!("{n} páginas, {:.1} MB, {hilos} hilos, {vueltas} vueltas", total as f64 / 1e6);
+    println!(
+        "{n} páginas, {:.1} MB, {hilos} hilos, {vueltas} vueltas",
+        total as f64 / 1e6
+    );
 
     let (mut comprimir, mut descomprimir) = (Vec::new(), Vec::new());
     let mut salida = Vec::new();
@@ -85,7 +97,9 @@ fn main() {
         });
         comprimir.push(inicio.elapsed().as_secs_f64());
         let inicio = Instant::now();
-        let vuelta = en_paralelo(n, hilos, |i| comic_archivo::descomprimir_pagina(&salida[i]).unwrap());
+        let vuelta = en_paralelo(n, hilos, |i| {
+            comic_archivo::descomprimir_pagina(&salida[i]).unwrap()
+        });
         descomprimir.push(inicio.elapsed().as_secs_f64());
         assert!(vuelta == paginas, "alguna página no vuelve exacta");
     }

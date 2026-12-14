@@ -186,6 +186,8 @@ const MIGRACIONES: [&str; 14] = [
     ",
 ];
 
+/// Lleva la base de datos a la última versión del esquema, aplicando en orden las
+/// migraciones que le falten. Falla si la base es de una versión posterior a este programa.
 pub fn migrar(db: &Connection) -> Result<(), String> {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |fila| fila.get(0))

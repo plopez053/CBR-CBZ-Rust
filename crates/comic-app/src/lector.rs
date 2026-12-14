@@ -258,6 +258,7 @@ impl Lector {
         self.actual
     }
 
+    /// Cuántas páginas tiene el cómic.
     pub fn total(&self) -> usize {
         self.total
     }
@@ -1196,6 +1197,7 @@ fn dibujar_pagina(
     pintor.image(textura, rect, uv, tinte);
 }
 
+/// Si la ventana está ahora en pantalla completa (el estado real, no el pedido).
 pub(crate) fn en_pantalla_completa(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().fullscreen).unwrap_or(false)
 }

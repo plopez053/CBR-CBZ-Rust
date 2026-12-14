@@ -9,20 +9,21 @@
 //! no hacer esperar a las páginas grandes del lector. Se guardan solo en memoria y solo
 //! las de alrededor de lo que se ve.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 use std::thread;
 
 use comic_core::Comic;
 use comic_imagen::Encogedor;
 use eframe::egui::{self, Color32, Rect, Stroke, StrokeKind, Vec2};
 
+use crate::cola::Cola;
 use crate::estilo::{self, Colores};
 use crate::lector::muescas_de_rueda;
 use crate::pasar_hoja::degradado;
-use crate::precarga::{tamano_textura, Tamano};
+use crate::precarga::{encoger_para_caja, Tamano};
 
 /// Alto máximo de una página dentro del selector, en puntos. Las miniaturas se preparan
 /// para este tamaño, así valen para cualquier alto del panel.
@@ -62,6 +63,7 @@ enum Modo {
     Fijo,
 }
 
+/// El panel de páginas del lector: su estado, lo que se anima y las miniaturas que ya tiene.
 pub struct Selector {
     ruta: PathBuf,
     total: usize,
@@ -91,6 +93,7 @@ pub struct Selector {
 }
 
 impl Selector {
+    /// Un selector cerrado para el cómic de `ruta`, que tiene `total` páginas.
     pub fn nuevo(ruta: &Path, total: usize) -> Selector {
         Selector {
             ruta: ruta.to_path_buf(),
@@ -112,6 +115,7 @@ impl Selector {
         }
     }
 
+    /// Si el panel se está viendo.
     pub fn abierto(&self) -> bool {
         self.abierto.is_some()
     }
@@ -131,6 +135,7 @@ impl Selector {
         }
     }
 
+    /// Lo cierra y lo deja listo para volver a abrirse.
     pub fn cerrar(&mut self) {
         if self.abierto.take().is_some() {
             eprintln!("[selector] Cerrado");
@@ -547,33 +552,18 @@ fn oscurecer(color: Color32, brillo: f32) -> Color32 {
     Color32::from_rgba_premultiplied(f(r), f(g), f(b), a)
 }
 
-/// Lo que falta por hacer. La interfaz la sustituye entera cuando cambia lo que se ve,
-/// así al pasar páginas deprisa no se hace esperar a lo que ya está en pantalla.
-struct Cola {
-    paginas: VecDeque<usize>,
-    /// Las que algún hilo está haciendo ya: no se vuelven a poner en la cola.
-    en_curso: HashSet<usize>,
-    cerrada: bool,
-}
-
 pub(crate) type Resultado = (usize, Result<egui::ColorImage, String>);
 
 /// Hilos que leen páginas del cómic y las dejan del tamaño de una miniatura.
 pub(crate) struct Cargador {
-    cola: Arc<(Mutex<Cola>, Condvar)>,
+    cola: Arc<Cola<usize, usize>>,
     resultados: Receiver<Resultado>,
 }
 
 impl Cargador {
+    /// Arranca los hilos, cada uno con su copia abierta del cómic de `ruta`.
     pub(crate) fn nuevo(ruta: &Path, caja: Tamano, ctx: egui::Context) -> Cargador {
-        let cola = Arc::new((
-            Mutex::new(Cola {
-                paginas: VecDeque::new(),
-                en_curso: HashSet::new(),
-                cerrada: false,
-            }),
-            Condvar::new(),
-        ));
+        let cola = Arc::new(Cola::nueva(|pagina: &usize| *pagina));
         let (enviar, resultados) = mpsc::channel();
         for _ in 0..HILOS {
             let trabajador = Trabajador {
@@ -594,34 +584,25 @@ impl Cargador {
 
     /// Sustituye lo que quedaba por hacer por estas páginas, en este orden.
     pub(crate) fn pedir(&self, paginas: Vec<usize>) {
-        let (cola, aviso) = &*self.cola;
-        let mut cola = cola.lock().unwrap();
-        let en_curso = &cola.en_curso;
-        cola.paginas = paginas
-            .into_iter()
-            .filter(|p| !en_curso.contains(p))
-            .collect();
-        aviso.notify_all();
+        self.cola.sustituir(paginas);
     }
 
+    /// Recoge las páginas que ya estén hechas, sin bloquear.
     pub(crate) fn listas(&self) -> impl Iterator<Item = Resultado> + '_ {
         self.resultados.try_iter()
     }
 }
 
 impl Drop for Cargador {
-    /// Despierta a los hilos para que vean que se ha cerrado y terminen.
     fn drop(&mut self) {
-        let (cola, aviso) = &*self.cola;
-        cola.lock().unwrap().cerrada = true;
-        aviso.notify_all();
+        self.cola.cerrar();
     }
 }
 
 struct Trabajador {
     ruta: PathBuf,
     caja: Tamano,
-    cola: Arc<(Mutex<Cola>, Condvar)>,
+    cola: Arc<Cola<usize, usize>>,
     resultados: Sender<Resultado>,
     ctx: egui::Context,
 }
@@ -638,28 +619,10 @@ impl Trabajador {
         };
         let mut encogedor = Encogedor::default();
 
-        loop {
-            let pagina = {
-                let (cola, aviso) = &*self.cola;
-                let mut cola = cola.lock().unwrap();
-                loop {
-                    if cola.cerrada {
-                        return;
-                    }
-                    if let Some(pagina) = cola.paginas.pop_front() {
-                        cola.en_curso.insert(pagina);
-                        break pagina;
-                    }
-                    cola = aviso.wait(cola).unwrap();
-                }
-            };
-
+        while let Some(pagina) = self.cola.tomar() {
             let resultado = preparar(&mut comic, pagina, self.caja, &mut encogedor);
-            // Primero se envía y luego se quita de `en_curso`: así la interfaz nunca la
-            // ve como pendiente y sin hacer a la vez, y no la vuelve a pedir.
             let enviada = self.resultados.send((pagina, resultado)).is_ok();
-            let (cola, _) = &*self.cola;
-            cola.lock().unwrap().en_curso.remove(&pagina);
+            self.cola.terminar(&pagina);
             if !enviada {
                 return;
             }
@@ -675,10 +638,5 @@ fn preparar(
     encogedor: &mut Encogedor,
 ) -> Result<egui::ColorImage, String> {
     let original = comic_imagen::decodificar(&comic.leer(pagina)?)?;
-    let [ancho, alto] = tamano_textura([original.ancho, original.alto], caja);
-    let imagen = encogedor.encoger(original, ancho, alto)?;
-    Ok(egui::ColorImage::from_rgba_unmultiplied(
-        [ancho as usize, alto as usize],
-        &imagen.rgba,
-    ))
+    encoger_para_caja(original, caja, encogedor)
 }

@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use comic_biblioteca::{clave_de_serie, Coleccion};
 use comic_core::metadatos::normalizar_numero;
 
-use crate::anilist::{plural, Obra};
+use crate::anilist::{con_cantidad, Obra};
 use crate::fecha::Fecha;
 use crate::{Candidato, EstadoSerie, Fuente, Numero, Publicacion};
 
@@ -136,8 +136,9 @@ pub fn con_anilist(coleccion: &Coleccion, obra: Obra) -> EstadoSerie {
         (None, None) => None,
     };
     let publicado: Vec<String> = [
-        obra.tomos.map(|t| plural(t, "tomo", "tomos")),
-        obra.capitulos.map(|c| plural(c, "capítulo", "capítulos")),
+        obra.tomos.map(|t| con_cantidad(t, "tomo", "tomos")),
+        obra.capitulos
+            .map(|c| con_cantidad(c, "capítulo", "capítulos")),
     ]
     .into_iter()
     .flatten()
@@ -231,7 +232,8 @@ pub fn con_metron(
             Publicacion::Desconocida
         },
         tienes: ultimo.map(|(_, n)| format!("#{n}")),
-        publicado: (!numeros.is_empty()).then(|| plural(numeros.len() as u32, "número", "números")),
+        publicado: (!numeros.is_empty())
+            .then(|| con_cantidad(numeros.len() as u32, "número", "números")),
         nuevos,
         mas,
         faltan,

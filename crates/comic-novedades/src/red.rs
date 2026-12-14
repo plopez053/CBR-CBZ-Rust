@@ -16,6 +16,7 @@ const ESPERA_MAXIMA: Duration = Duration::from_secs(90);
 /// Tamaño máximo de una respuesta (una portada grande o un RSS largo caben de sobra).
 const TAMANO_MAXIMO: u64 = 16 * 1024 * 1024;
 
+/// Por qué ha fallado una petición.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ErrorRed {
     /// No se pudo llegar al servidor (sin internet, DNS, tiempo agotado...).
@@ -63,6 +64,7 @@ impl Limitador {
         }
     }
 
+    /// Espera lo que haga falta para no pasar del límite de peticiones del servicio.
     pub fn esperar(&self) {
         // Se reserva el turno con el candado puesto y se espera ya sin él.
         let turno = {
@@ -92,6 +94,8 @@ impl Default for Cliente {
 }
 
 impl Cliente {
+    /// Un cliente con un tiempo máximo por petición. El límite de peticiones lo pone cada
+    /// servicio con su `Limitador`.
     pub fn nuevo() -> Cliente {
         let agente = ureq::Agent::config_builder()
             .timeout_global(Some(TIEMPO_MAXIMO))

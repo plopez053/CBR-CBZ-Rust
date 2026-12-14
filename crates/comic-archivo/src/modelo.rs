@@ -152,11 +152,7 @@ impl Mezclador {
         for m in 0..4 {
             let err = ((y << 12) - self.pr[m]) * APRENDIZAJE;
             let desde = self.desde[m];
-            crate::vector::aprender(
-                &mut self.pesos[desde..desde + N_ENTRADAS],
-                &self.x,
-                err,
-            );
+            crate::vector::aprender(&mut self.pesos[desde..desde + N_ENTRADAS], &self.x, err);
         }
     }
 }
@@ -341,6 +337,7 @@ impl Predictor {
         ((pr + p1 + 2 * p2 + 2) >> 2).clamp(1, 4095) as u32
     }
 
+    /// Aprende de `bit`, el valor real que acaba de salir.
     pub fn actualizar(&mut self, bit: bool) {
         let y = bit as i32;
         for i in 0..N_CTX {
@@ -372,7 +369,11 @@ fn contar_rapido(v: u32, y: i32, reciproco: &[i64; 1024]) -> u32 {
     let p = (v >> 15) as i64;
     let objetivo = if y == 1 { (1 << 17) - 1 } else { 0 };
     let p = (p + (((objetivo - p) * reciproco[n as usize]) >> 16)).clamp(0, (1 << 17) - 1);
-    let n = if n < LIMITE_RAPIDO { n + 1 } else { LIMITE_RAPIDO };
+    let n = if n < LIMITE_RAPIDO {
+        n + 1
+    } else {
+        LIMITE_RAPIDO
+    };
     ((p as u32) << 15) | (v & (1023 << 5)) | n
 }
 
@@ -394,6 +395,7 @@ impl Default for Codificador {
 }
 
 impl Codificador {
+    /// Codifica `bit` sabiendo que la probabilidad de que sea 1 es `p` (de 12 bits).
     pub fn codificar(&mut self, bit: bool, p: u32) {
         let xmid = self.x1 + ((((self.x2 - self.x1) as u64) * p as u64) >> 12) as u32;
         if bit {
@@ -408,12 +410,14 @@ impl Codificador {
         }
     }
 
+    /// Cierra el flujo y devuelve lo codificado.
     pub fn terminar(mut self) -> Vec<u8> {
         self.salida.extend(self.x1.to_be_bytes());
         self.salida
     }
 }
 
+/// El codificador aritmético al revés: saca los bits de lo que dejó `Codificador`.
 pub struct Descodificador<'a> {
     datos: &'a [u8],
     pos: usize,

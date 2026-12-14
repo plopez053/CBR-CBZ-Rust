@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Instant;
 
 use comic_core::Comic;
-use comic_imagen::Encogedor;
+use comic_imagen::{Encogedor, Imagen};
 use eframe::egui;
 
 /// Cuántas páginas preparamos por detrás y por delante de la actual.
@@ -41,6 +41,24 @@ pub fn tamano_textura(original: Tamano, caja: Tamano) -> Tamano {
     } else {
         tamano
     }
+}
+
+/// Los píxeles de `imagen` como imagen de egui, lista para subir a la GPU.
+pub fn color_image(imagen: &Imagen) -> egui::ColorImage {
+    egui::ColorImage::from_rgba_unmultiplied(
+        [imagen.ancho as usize, imagen.alto as usize],
+        &imagen.rgba,
+    )
+}
+
+/// Encoge `original` al tamaño de textura para `caja` y la deja lista para la GPU.
+pub fn encoger_para_caja(
+    original: Imagen,
+    caja: Tamano,
+    encogedor: &mut Encogedor,
+) -> Result<egui::ColorImage, String> {
+    let [ancho, alto] = tamano_textura([original.ancho, original.alto], caja);
+    Ok(color_image(&encogedor.encoger(original, ancho, alto)?))
 }
 
 /// Rango de páginas que queremos tener preparadas alrededor de `actual`.
@@ -266,9 +284,7 @@ impl Trabajador {
             antes_de_encoger.elapsed().as_secs_f64() * 1000.0,
         );
 
-        let tamano = [destino_ancho as usize, destino_alto as usize];
-        let imagen = egui::ColorImage::from_rgba_unmultiplied(tamano, &encogida.rgba);
-        Ok(([ancho, alto], imagen, recuadros))
+        Ok(([ancho, alto], color_image(&encogida), recuadros))
     }
 }
 

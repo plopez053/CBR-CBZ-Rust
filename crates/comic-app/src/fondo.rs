@@ -34,6 +34,7 @@ struct Capa {
     llegada: Instant,
 }
 
+/// El arte difuminado y en gris que se ve detrás de la interfaz (no en el lector).
 pub struct Fondo {
     /// Donde están las miniaturas en disco: la portada sale de ahí, sin abrir el cómic.
     carpeta: PathBuf,

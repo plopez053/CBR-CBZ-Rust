@@ -56,6 +56,8 @@ struct Compartido {
     activo: AtomicBool,
 }
 
+/// La cola de compresión: un hilo que va comprimiendo o restaurando cómics de uno en uno,
+/// con su estado compartido por atómicos para que la interfaz lo pinte sin esperar.
 pub struct Compresion {
     compartido: Arc<Compartido>,
     terminados: Receiver<Terminado>,
@@ -88,10 +90,12 @@ impl Compresion {
         }
     }
 
+    /// Si hay trabajo en marcha o en cola.
     pub fn activa(&self) -> bool {
         self.compartido.activo.load(Ordering::Acquire)
     }
 
+    /// Una foto del avance, para la barra lateral.
     pub fn estado(&self) -> Estado {
         let c = &self.compartido;
         Estado {

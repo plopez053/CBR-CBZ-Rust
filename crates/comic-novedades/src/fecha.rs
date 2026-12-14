@@ -51,6 +51,7 @@ impl Fecha {
         era * 146_097 + del_era_dias - 719_468
     }
 
+    /// La fecha que cae `dias` días después del 1 de enero de 1970 (negativo: antes).
     pub fn desde_dias(dias: i64) -> Fecha {
         // Algoritmo de Howard Hinnant (civil_from_days).
         let z = dias + 719_468;
@@ -65,6 +66,7 @@ impl Fecha {
         Fecha { anio, mes, dia }
     }
 
+    /// Esta fecha desplazada `dias` días (negativo: hacia atrás).
     pub fn mas_dias(self, dias: i64) -> Fecha {
         Fecha::desde_dias(self.dias() + dias)
     }

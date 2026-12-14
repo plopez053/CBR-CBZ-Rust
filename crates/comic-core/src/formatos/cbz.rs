@@ -6,10 +6,12 @@ use std::path::Path;
 
 use crate::Contenedor;
 
+/// Un zip con las páginas dentro.
 pub struct Cbz {
     archivo: zip::ZipArchive<File>,
 }
 
+/// Abre el zip y devuelve los nombres de sus archivos.
 pub fn abrir(ruta: &Path) -> Result<(Cbz, Vec<String>), String> {
     let file = File::open(ruta).map_err(|e| e.to_string())?;
     let mut archivo = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;

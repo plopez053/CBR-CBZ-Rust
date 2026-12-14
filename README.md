@@ -156,6 +156,42 @@ menú Inicio.
 **Linux:** `sh instalar.sh`. Se instala en `~/.local/bin/lector-comics`, con su entrada
 en el menú de aplicaciones y un acceso directo en el escritorio.
 
+### Instalador para otras personas (Windows)
+
+Clic derecho en `crear_instalador.ps1` > "Ejecutar con PowerShell". Deja en
+`target\instalador-salida` un solo `.exe` ("Instalar Lector de comics 0.1.0.exe", unos
+12 MB) que se puede pasar a cualquiera con Windows 10 u 11 de 64 bits: se instala con
+doble clic, sin permisos de administrador, con acceso directo en el menú Inicio (y en el
+escritorio si se marca) y se desinstala desde "Aplicaciones instaladas". Lleva dentro las
+DLL de Visual C++, así que no hace falta instalar nada más. Desinstalar no borra la
+biblioteca ni el progreso. Para actualizar a alguien, basta con darle un instalador nuevo.
+
+### Instalador para otras personas (Linux)
+
+`sh crear_instalador.sh`, ejecutado en Linux, deja en `target/instalador-linux`:
+
+- un **`.deb`** para Debian, Ubuntu, Mint y derivadas: doble clic o
+  `sudo apt install ./lector-comics_0.1.0_amd64.deb`; se desinstala con
+  `sudo apt remove lector-comics`;
+- un **AppImage** para cualquier distribución: se le da permiso de ejecución (clic derecho
+  > Propiedades, o `chmod +x`) y se abre, sin instalar nada. Algunas distribuciones
+  necesitan `libfuse2` para abrir AppImages.
+
+Con `sh crear_instalador.sh deb` o `sh crear_instalador.sh appimage` se crea solo uno. Hace
+falta lo mismo que para compilar la app, más `dpkg-deb` para el `.deb` (viene con Debian y
+Ubuntu) y `curl` para el AppImage, que baja `appimagetool` la primera vez. Como el programa
+se compila en la máquina donde se ejecuta el script, solo funciona en distribuciones con una
+biblioteca de C (glibc) igual o más nueva que la de esa máquina: conviene crearlo en la
+distribución más antigua que se quiera admitir. Desinstalar no borra la biblioteca ni el
+progreso.
+
+### Instalador de Windows: requisitos
+
+Hace falta [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+(`winget install JRSoftware.InnoSetup`). El programa no va firmado, así que la primera vez
+Windows puede avisar con "Windows protegió su PC": se sigue con "Más información" >
+"Ejecutar de todas formas".
+
 ## Controles del lector
 
 Estas son las teclas de serie; cada una se puede cambiar en "Ajustes" (pulsando sobre

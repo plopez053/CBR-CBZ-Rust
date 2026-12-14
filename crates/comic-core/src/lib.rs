@@ -38,6 +38,7 @@ impl Compresion {
         }
     }
 
+    /// El tipo de compresión a partir del número que se guarda en la biblioteca.
     pub fn de_codigo(codigo: i64) -> Compresion {
         match codigo {
             1 => Compresion::JpegXl,
@@ -190,6 +191,7 @@ impl Comic {
         })
     }
 
+    /// El contenedor del cómic, deducido de su contenido.
     pub fn formato(&self) -> Formato {
         self.formato
     }

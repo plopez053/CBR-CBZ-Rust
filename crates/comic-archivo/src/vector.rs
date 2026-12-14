@@ -81,7 +81,10 @@ unsafe fn aprender_avx2(w: &mut [i32], x: &[i32], err: i32) {
         let a = _mm256_loadu_si256(x.as_ptr().add(i) as *const __m256i);
         let p = w.as_mut_ptr().add(i) as *mut __m256i;
         let d = _mm256_srai_epi32(_mm256_mullo_epi32(a, e), 14);
-        let nuevo = _mm256_min_epi32(_mm256_max_epi32(_mm256_add_epi32(_mm256_loadu_si256(p), d), lo), hi);
+        let nuevo = _mm256_min_epi32(
+            _mm256_max_epi32(_mm256_add_epi32(_mm256_loadu_si256(p), d), lo),
+            hi,
+        );
         _mm256_storeu_si256(p, nuevo);
         i += 8;
     }
@@ -97,7 +100,9 @@ mod tests {
         let mut s = semilla;
         (0..n)
             .map(|i| {
-                s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                s = s
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
                 match i % 7 {
                     0 => max,
                     1 => -max,

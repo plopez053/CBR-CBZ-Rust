@@ -75,6 +75,7 @@ pub struct Vinculo {
     pub buscada: i64,
 }
 
+/// Una serie de la biblioteca emparejada con la del catálogo `fuente` (AniList, Metron...).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SerieExterna {
     pub fuente: String,

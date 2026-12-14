@@ -187,6 +187,7 @@ struct Escaneo {
     fin: Receiver<Result<Resumen, String>>,
 }
 
+/// La biblioteca entera: carpetas, series, cuadrícula, escaneo y los menús del botón derecho.
 pub struct VistaBiblioteca {
     biblioteca: Biblioteca,
     ruta_db: PathBuf,
@@ -335,6 +336,7 @@ impl VistaBiblioteca {
         Ok(vista)
     }
 
+    /// Por dónde iba el cómic de huella `huella`, si lo había empezado.
     pub fn progreso(&self, huella: &str) -> Option<Progreso> {
         self.biblioteca.progreso(huella).unwrap_or_else(|e| {
             eprintln!("[biblioteca] No se pudo leer el progreso: {e}");
@@ -342,6 +344,7 @@ impl VistaBiblioteca {
         })
     }
 
+    /// Recuerda la página por la que va el cómic de huella `huella`.
     pub fn guardar_progreso(&self, huella: &str, pagina: usize, terminado: bool) {
         if let Err(e) = self.biblioteca.guardar_progreso(huella, pagina, terminado) {
             eprintln!("[biblioteca] No se pudo guardar el progreso: {e}");
@@ -375,6 +378,7 @@ impl VistaBiblioteca {
         self.recargar();
     }
 
+    /// Enseña el error en la ventana "Algo ha fallado" y lo escribe por consola.
     pub fn mostrar_error(&mut self, error: String) {
         eprintln!("[ui] {error}");
         self.error = Some(error);
@@ -1102,7 +1106,7 @@ impl VistaBiblioteca {
 
         self.ventana_unir(&ctx);
         self.ventana_portada(&ctx);
-        self.ventana_error(&ctx);
+        ventana_de_error(&ctx, &mut self.error);
         self.soltar_texturas_viejas();
 
         let mut abrir = match pulsada {
@@ -2812,28 +2816,6 @@ impl VistaBiblioteca {
             self.unir_con(&otra);
         }
     }
-
-    fn ventana_error(&mut self, ctx: &egui::Context) {
-        let Some(error) = &self.error else {
-            return;
-        };
-        let c = estilo::colores(ctx);
-        let mut cerrar = false;
-        egui::Window::new("Algo ha fallado")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .show(ctx, |ui| {
-                ui.label(error);
-                ui.add_space(8.0);
-                if ui.add(boton_texto(c, "Aceptar")).clicked() {
-                    cerrar = true;
-                }
-            });
-        if cerrar {
-            self.error = None;
-        }
-    }
 }
 
 /// Lo que se cuenta al usuario cuando acaba la búsqueda de cómics movidos.
@@ -2870,6 +2852,7 @@ fn texto_de_informe(informe: Informe) -> String {
 /// Miniaturas que faltan: primero las que se ven y luego las que están a punto de verse.
 type Peticiones = (Vec<miniaturas::Peticion>, Vec<miniaturas::Peticion>);
 
+/// `singular` si `n` es 1 y `plural` si no (sin el número: `"{n} {}"` lo pone quien llama).
 pub(crate) fn plural(n: usize, singular: &'static str, plural: &'static str) -> &'static str {
     if n == 1 {
         singular
@@ -2942,6 +2925,39 @@ pub(crate) fn etiqueta_sobre_portada(
         StrokeKind::Inside,
     );
     pintor.galley(fondo.min + egui::vec2(7.0, 3.0), galeria, c.texto);
+}
+
+/// El aviso "Algo ha fallado" con el error, si lo hay; "Aceptar" lo quita.
+pub(crate) fn ventana_de_error(ctx: &egui::Context, error: &mut Option<String>) {
+    let Some(texto) = &*error else {
+        return;
+    };
+    let c = estilo::colores(ctx);
+    let mut cerrar = false;
+    egui::Window::new("Algo ha fallado")
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ctx, |ui| {
+            ui.label(texto);
+            ui.add_space(8.0);
+            if ui.add(boton_texto(c, "Aceptar")).clicked() {
+                cerrar = true;
+            }
+        });
+    if cerrar {
+        *error = None;
+    }
+}
+
+/// El título de un apartado de una página, con `espacio` de aire debajo.
+pub(crate) fn seccion(ui: &mut egui::Ui, c: Colores, texto: &str, espacio: f32) {
+    ui.label(
+        egui::RichText::new(texto)
+            .font(estilo::negrita(16.0))
+            .color(c.texto),
+    );
+    ui.add_space(espacio);
 }
 
 /// El botón de la acción principal de cada sitio: gris, como los demás botones, con una

@@ -93,6 +93,7 @@ struct Trozo {
     de_frente: bool,
 }
 
+/// Dibuja un fotograma de la animación de pasar hoja dentro de `hueco`.
 pub fn dibujar(pintor: &egui::Painter, hueco: Rect, giro: &Giro) {
     let t = giro.progreso.clamp(0.0, 1.0).powf(RITMO);
     let t = if giro.adelante { t } else { 1.0 - t };

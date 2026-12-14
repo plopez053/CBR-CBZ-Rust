@@ -31,6 +31,7 @@ const ALTO_LISTA: f32 = 470.0;
 /// Filas por encima y por debajo de las que se ven cuyas miniaturas también se preparan.
 const FILAS_DE_MARGEN: usize = 2;
 
+/// Lo que ha pasado en este fotograma con la ventana de elegir portada.
 pub enum Resultado {
     /// Sigue abierta.
     Abierta,
@@ -172,6 +173,7 @@ pub struct ElegirPortada {
 }
 
 impl ElegirPortada {
+    /// Abre la ventana para el cómic `ficha`, con su portada actual marcada.
     pub fn nuevo(ficha: &Ficha, titulo: String) -> ElegirPortada {
         let total = ficha.paginas;
         ElegirPortada {

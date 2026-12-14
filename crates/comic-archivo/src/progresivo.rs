@@ -63,6 +63,8 @@ struct Geometria {
     reales: Vec<(usize, usize)>,
 }
 
+/// Un JPEG progresivo con sus coeficientes finales, más el esqueleto y la lista de escaneos
+/// con los que se vuelve a escribir igual que venía.
 pub struct Progresivo {
     /// Los canales, con los coeficientes finales (`bw * bh * 64` por canal).
     pub componentes: Vec<Componente>,

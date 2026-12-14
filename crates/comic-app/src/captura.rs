@@ -32,6 +32,7 @@ const PASOS: [&str; 16] = [
     "claro:novedades:manga",
 ];
 
+/// Recorre pantallas fijas de la app y guarda una captura de cada una (ver `LECTOR_COMICS_CAPTURA`).
 pub struct Captura {
     carpeta: PathBuf,
     /// El paso que se está fotografiando; `None` antes del primero.
@@ -41,6 +42,7 @@ pub struct Captura {
 }
 
 impl Captura {
+    /// Activa el modo captura si `LECTOR_COMICS_CAPTURA` apunta a una carpeta donde guardarlas.
     pub fn desde_entorno() -> Option<Captura> {
         let carpeta = PathBuf::from(std::env::var_os("LECTOR_COMICS_CAPTURA")?);
         if let Err(e) = std::fs::create_dir_all(&carpeta) {

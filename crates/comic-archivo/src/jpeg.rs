@@ -69,6 +69,7 @@ impl Huffman {
         Ok(tabla)
     }
 
+    /// Lee un símbolo con este código de Huffman.
     pub(crate) fn leer(&self, lector: &mut Lector) -> Result<u8, String> {
         let mut codigo = 0i32;
         for l in 1..=16 {
@@ -85,6 +86,7 @@ impl Huffman {
         Err("código de Huffman no válido".into())
     }
 
+    /// Escribe el código de Huffman de `simbolo`; falla si la tabla no lo tiene.
     pub(crate) fn escribir(&self, escritor: &mut Escritor, simbolo: u8) -> Result<(), String> {
         let largo = self.largo[simbolo as usize];
         if largo == 0 {
@@ -110,6 +112,8 @@ pub struct Componente {
     pub coef: Vec<i16>,
 }
 
+/// Un JPEG secuencial descodificado hasta sus coeficientes, con lo necesario para volver a
+/// escribirlo byte a byte.
 pub struct Jpeg {
     /// Dónde empiezan los datos de la imagen: lo anterior es la cabecera.
     pub fin_cabecera: usize,
@@ -439,6 +443,7 @@ impl Jpeg {
     }
 }
 
+/// El valor con signo de `s` bits `v`, como lo guarda JPEG (la función EXTEND de la norma).
 pub(crate) fn extender(v: u32, s: u32) -> i32 {
     if s == 0 {
         0
@@ -449,6 +454,7 @@ pub(crate) fn extender(v: u32, s: u32) -> i32 {
     }
 }
 
+/// El inverso de `extender`: la categoría (cuántos bits) de `v` y esos bits.
 pub(crate) fn categoria(v: i32) -> (u32, u32) {
     if v == 0 {
         return (0, 0);
@@ -536,6 +542,7 @@ fn escribir_bloque(
     Ok(())
 }
 
+/// Lee bits de los datos de un JPEG, quitando los bytes de relleno tras 0xFF.
 pub(crate) struct Lector<'a> {
     pub(crate) datos: &'a [u8],
     pub(crate) pos: usize,
@@ -587,6 +594,7 @@ impl Lector<'_> {
     }
 }
 
+/// Escribe bits como los datos de un JPEG, poniendo el relleno tras cada 0xFF.
 pub(crate) struct Escritor {
     pub(crate) salida: Vec<u8>,
     pub(crate) acum: u32,

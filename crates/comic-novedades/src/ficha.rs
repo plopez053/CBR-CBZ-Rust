@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::rss::entidades;
 use crate::Fuente;
 
+/// Todo lo que se enseña de una obra al abrir su ficha, venga de AniList o de Metron.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Ficha {
     pub fuente: Fuente,
@@ -106,6 +107,7 @@ pub const PAPELES_METRON: [(&str, &str); 9] = [
     ("Translator", "Traducción"),
 ];
 
+/// El nombre en español de un código de país de AniList; `None` si no se traduce.
 pub fn pais(codigo: &str) -> Option<&'static str> {
     match codigo {
         "JP" => Some("Japón"),

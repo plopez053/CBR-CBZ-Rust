@@ -42,6 +42,7 @@ impl Accion {
         Accion::Volver,
     ];
 
+    /// Cómo se llama la acción en la página de Ajustes.
     pub fn nombre(self) -> &'static str {
         match self {
             Accion::Siguiente => "Página siguiente",
@@ -109,6 +110,7 @@ impl Accion {
     }
 }
 
+/// Las teclas de cada acción y si el clic y el doble clic en la página hacen algo.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Controles {
     /// Las teclas de cada acción, en el orden de `Accion::TODAS`. Puede no tener ninguna.
@@ -133,6 +135,7 @@ impl Default for Controles {
 }
 
 impl Controles {
+    /// Las teclas asignadas a `accion`.
     pub fn teclas(&self, accion: Accion) -> &[Key] {
         &self.teclas[accion.indice()]
     }

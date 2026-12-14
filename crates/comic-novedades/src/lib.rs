@@ -61,6 +61,7 @@ pub enum Fuente {
 }
 
 impl Fuente {
+    /// El nombre del catálogo, para enseñarlo.
     pub fn nombre(self) -> &'static str {
         match self {
             Fuente::AniList => "AniList",
@@ -76,6 +77,7 @@ impl Fuente {
         }
     }
 
+    /// La fuente que se guardó con esa clave.
     pub fn desde_clave(clave: &str) -> Option<Fuente> {
         [Fuente::AniList, Fuente::Metron]
             .into_iter()
@@ -103,6 +105,7 @@ pub struct Candidato {
     pub formato: Option<String>,
 }
 
+/// Cómo va la publicación de una serie.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Publicacion {
     EnCurso,
@@ -114,6 +117,7 @@ pub enum Publicacion {
 }
 
 impl Publicacion {
+    /// El estado en español; vacío si no se sabe.
     pub fn nombre(self) -> &'static str {
         match self {
             Publicacion::EnCurso => "En publicación",
@@ -172,6 +176,7 @@ pub struct EstadoSerie {
 }
 
 impl EstadoSerie {
+    /// Si el catálogo tiene más que lo que el usuario tiene.
     pub fn hay_novedades(&self) -> bool {
         self.mas > 0
     }
@@ -230,6 +235,7 @@ pub struct Manga {
 }
 
 impl Manga {
+    /// La lista de manga que se pide.
     pub fn lista(&self, lista: ListaManga) -> &ListaDeManga {
         match lista {
             ListaManga::ParaTi => &self.para_ti,
@@ -238,6 +244,7 @@ impl Manga {
         }
     }
 
+    /// La lista de manga que se pide, para cambiarla.
     pub fn lista_mut(&mut self, lista: ListaManga) -> &mut ListaDeManga {
         match lista {
             ListaManga::ParaTi => &mut self.para_ti,
@@ -375,6 +382,7 @@ impl Ajustes {
         ajustes
     }
 
+    /// Escribe los ajustes en `ruta` (la contraseña de Metron va en claro).
     pub fn guardar(&self, ruta: &Path) -> Result<(), String> {
         let mut texto = String::new();
         if let Some(cuenta) = &self.metron {
@@ -414,6 +422,7 @@ impl Pedido {
         }
     }
 
+    /// El pedido que se guardó con esa clave (el inverso de `clave`).
     pub fn desde_clave(clave: &str) -> Option<Pedido> {
         let (tipo, id) = clave.split_once(':')?;
         match tipo {
