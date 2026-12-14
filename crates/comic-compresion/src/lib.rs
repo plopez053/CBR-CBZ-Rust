@@ -19,7 +19,7 @@
 //! comprobando que vuelve igual. Tarda unos segundos por página en cada sentido. Lo que
 //! ese formato no admite (PNG, JPEG raros...) va en JPEG XL.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -243,11 +243,14 @@ fn escribir(
             let mut hechas = 0;
             avance(0, paginas);
 
+            // Los nombres ya escritos: dos páginas distintas pueden acabar con el mismo.
+            let mut usados: HashSet<String> = HashSet::new();
             let mut escribir_listas = |pendientes: &mut BTreeMap<usize, Entrada>,
                                        siguiente: &mut usize|
              -> Result<(), String> {
                 while let Some(entrada) = pendientes.remove(siguiente) {
-                    anadir_al_zip(&mut zip, &entrada)?;
+                    let nombre = nombre_libre(&mut usados, &entrada.nombre, &nombres[*siguiente]);
+                    anadir_al_zip(&mut zip, &nombre, &entrada)?;
                     *siguiente += 1;
                 }
                 Ok(())
@@ -311,6 +314,7 @@ fn escribir(
 
 fn anadir_al_zip<W: Write + std::io::Seek>(
     zip: &mut ZipWriter<W>,
+    nombre: &str,
     entrada: &Entrada,
 ) -> Result<(), String> {
     // Las páginas ya van comprimidas: guardarlas tal cual hace el zip más rápido de
@@ -323,8 +327,8 @@ fn anadir_al_zip<W: Write + std::io::Seek>(
     let opciones = SimpleFileOptions::default()
         .compression_method(metodo)
         .large_file(entrada.bytes.len() >= u32::MAX as usize);
-    zip.start_file(&entrada.nombre, opciones)
-        .map_err(|e| e.to_string())?;
+    zip.start_file(nombre, opciones)
+        .map_err(|e| format!("{nombre}: {e}"))?;
     zip.write_all(&entrada.bytes).map_err(|e| e.to_string())
 }
 
@@ -435,7 +439,7 @@ fn archivar_pagina(nombre: &str, bytes: &[u8]) -> Result<Entrada, String> {
 fn descomprimir_pagina(nombre: &str, bytes: &[u8]) -> Result<Entrada, String> {
     if comic_archivo::es_archivo(bytes) {
         return Ok(Entrada {
-            nombre: cambiar_extension(nombre, "jpg"),
+            nombre: nombre_restaurado(nombre, "jpg"),
             bytes: comic_archivo::descomprimir_pagina(bytes)?,
             comprimir_en_zip: false,
         });
@@ -449,7 +453,7 @@ fn descomprimir_pagina(nombre: &str, bytes: &[u8]) -> Result<Entrada, String> {
     }
     match comic_jxl::reconstruir_jpeg(bytes) {
         Ok(jpeg) => Ok(Entrada {
-            nombre: cambiar_extension(nombre, "jpg"),
+            nombre: nombre_restaurado(nombre, "jpg"),
             bytes: jpeg,
             comprimir_en_zip: false,
         }),
@@ -465,7 +469,7 @@ fn descomprimir_pagina(nombre: &str, bytes: &[u8]) -> Result<Entrada, String> {
                 return Err("el PNG no vuelve igual".to_string());
             }
             Ok(Entrada {
-                nombre: cambiar_extension(nombre, "png"),
+                nombre: nombre_restaurado(nombre, "png"),
                 bytes: png,
                 comprimir_en_zip: false,
             })
@@ -500,13 +504,55 @@ fn es_jpeg(bytes: &[u8]) -> bool {
 
 /// `capitulo/01.jpg` -> `capitulo/01.jxl`. Sin extensión, se añade.
 fn cambiar_extension(nombre: &str, extension: &str) -> String {
+    format!("{}.{extension}", sin_extension(nombre))
+}
+
+/// El nombre sin su última extensión (solo la del archivo, no la de una carpeta con punto).
+fn sin_extension(nombre: &str) -> &str {
     let inicio_archivo = nombre.rfind(['/', '\\']).map_or(0, |i| i + 1);
-    let archivo = &nombre[inicio_archivo..];
-    let base = match archivo.rfind('.') {
+    match nombre[inicio_archivo..].rfind('.') {
         Some(punto) => &nombre[..inicio_archivo + punto],
         None => nombre,
-    };
-    format!("{base}.{extension}")
+    }
+}
+
+/// El nombre con el que se guarda una página en el zip. Normalmente es el suyo, pero
+/// `001.jpg` y `001.png` pasan las dos a `001.jxl`: la segunda conserva entero su nombre
+/// original (`001.png.jxl`), y `nombre_restaurado` sabe deshacerlo. Si aun así chocara
+/// (nombres repetidos en el original), se numera.
+fn nombre_libre(usados: &mut HashSet<String>, nuevo: &str, original: &str) -> String {
+    let mut nombre = nuevo.to_string();
+    if usados.contains(&nombre) {
+        let extension = nuevo
+            .get(sin_extension(nuevo).len() + 1..)
+            .unwrap_or_default();
+        nombre = format!("{original}.{extension}");
+        let mut n = 2;
+        while usados.contains(&nombre) {
+            nombre = format!("{} ({n}).{extension}", sin_extension(nuevo));
+            n += 1;
+        }
+    }
+    usados.insert(nombre.clone());
+    nombre
+}
+
+/// El nombre de una página al restaurarla: la extensión que le toca por su contenido.
+/// `001.png.jxl` (lo que sale cuando `001.jpg` y `001.png` chocaban) vuelve a `001.png`.
+fn nombre_restaurado(nombre: &str, extension: &str) -> String {
+    let base = sin_extension(nombre);
+    let conserva = Path::new(base)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            ["jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff"]
+                .contains(&e.to_ascii_lowercase().as_str())
+        });
+    if conserva {
+        base.to_string()
+    } else {
+        format!("{base}.{extension}")
+    }
 }
 
 #[cfg(test)]
@@ -608,6 +654,54 @@ mod tests {
         );
         assert_eq!(vuelta[3], ("cap/03.jpg".to_string(), p3));
         assert_eq!(compresion(&ruta).unwrap(), Compresion::Ninguna);
+    }
+
+    #[test]
+    fn dos_paginas_con_el_mismo_nombre_y_distinta_extension_no_chocan() {
+        let carpeta = tempfile::tempdir().unwrap();
+        let ruta = carpeta.path().join("tomo.cbz");
+        let (p1, p2, p3) = (jpeg(64, 48, 0), png(40, 30), jpeg(32, 32, 9));
+        cbz(
+            &ruta,
+            &[("000 (1).jpg", &p1), ("000 (1).png", &p2), ("001.jpg", &p3)],
+        );
+
+        let sin_cancelar = AtomicBool::new(false);
+        comprimir(&ruta, 2, &sin_cancelar, |_, _| {}).unwrap();
+        let nombres: Vec<String> = leer_todo(&ruta).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(nombres, ["000 (1).jxl", "000 (1).png.jxl", "001.jxl"]);
+
+        descomprimir(&ruta, 2, &sin_cancelar, |_, _| {}).unwrap();
+        let vuelta = leer_todo(&ruta);
+        assert_eq!(vuelta[0], ("000 (1).jpg".to_string(), p1));
+        assert_eq!(vuelta[1].0, "000 (1).png");
+        assert_eq!(
+            comic_imagen::decodificar(&vuelta[1].1).unwrap().rgba,
+            comic_imagen::decodificar(&p2).unwrap().rgba
+        );
+        assert_eq!(vuelta[2], ("001.jpg".to_string(), p3));
+    }
+
+    #[test]
+    fn nombres_libres_y_restaurados() {
+        let mut usados = HashSet::new();
+        assert_eq!(
+            nombre_libre(&mut usados, "a/01.jxl", "a/01.jpg"),
+            "a/01.jxl"
+        );
+        assert_eq!(
+            nombre_libre(&mut usados, "a/01.jxl", "a/01.png"),
+            "a/01.png.jxl"
+        );
+        // Un nombre repetido en el original: se numera.
+        assert_eq!(
+            nombre_libre(&mut usados, "a/01.jxl", "a/01.png"),
+            "a/01 (2).jxl"
+        );
+        assert_eq!(nombre_restaurado("a/01.png.jxl", "png"), "a/01.png");
+        assert_eq!(nombre_restaurado("a/01.jpg.car", "jpg"), "a/01.jpg");
+        assert_eq!(nombre_restaurado("a.v2/01.jxl", "jpg"), "a.v2/01.jpg");
+        assert_eq!(nombre_restaurado("01.jxl", "png"), "01.png");
     }
 
     #[test]
